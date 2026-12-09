@@ -14,6 +14,8 @@ const DEFAULTS = {
   noAmbient: false,
   lowResArt: false,
   smoothScroll: true,
+  frameRate: 'vsync',
+  playReminder: 0,
   disableGpu: false,
   statsInterval: 2000,
   // appearance
@@ -31,6 +33,8 @@ const DEFAULTS = {
   hidden: [],
   customGames: [],
   customArt: {},
+  // things that run all the time and shouldn't count as playing
+  backgroundApps: ['431960', '993090'], // Wallpaper Engine, Lossless Scaling
   // system
   launchOnStartup: false,
   startMinimized: false,

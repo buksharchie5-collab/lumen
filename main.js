@@ -15,9 +15,15 @@ const Downloads = require('./src/downloads');
 const Updater = require('./src/updater');
 const Social = require('./src/social');
 const killer = require('./src/killer');
+const SteamControl = require('./src/steamctl');
 
 let settings = store.loadSettings();
 if (settings.lowEnd && settings.disableGpu) app.disableHardwareAcceleration();
+// Frame rate: V-Sync (default, matches your monitor) or unlimited
+if (settings.frameRate === 'unlimited') {
+  app.commandLine.appendSwitch('disable-gpu-vsync');
+  app.commandLine.appendSwitch('disable-frame-rate-limit');
+}
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -27,6 +33,8 @@ let tracker = null;
 let dl = null;
 let updater = null;
 let social = null;
+let steamctl = null;
+let reminderTimer = null;
 let quitting = false;
 let library = null;
 let steamInfo = { found: false, path: null, libraries: [] };
@@ -72,7 +80,7 @@ function createWindow() {
   win.on('maximize', () => send('win:state', { maximized: true }));
   win.on('unmaximize', () => send('win:state', { maximized: false }));
   win.on('focus', () => {
-    if (Date.now() - lastScan > 45000) rescan().then((lib) => send('library:updated', lib));
+    if (Date.now() - lastScan > 45000) rescanAndSend();
   });
   // Mouse back button
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') send('nav:back'); });
@@ -185,6 +193,19 @@ function applyCustomArt(g) {
   return { ...g, art, customArt: true };
 }
 
+// Cheap fingerprint of what the UI shows, so we only redraw when something changed
+function libSig(lib) {
+  if (!lib) return '';
+  return lib.games.map((g) => [g.id, g.name, g.installed, g.download, g.lastPlayed, g.playtimeMin, g.sizeBytes, g.art.capsule[0], g.art.hero[0], g.art.logo[0]].join('|')).join('\n')
+    + (lib.user ? lib.user.name + (lib.user.avatar || '') : '');
+}
+async function rescanAndSend() {
+  const before = libSig(library);
+  const lib = await rescan();
+  if (libSig(lib) !== before) send('library:updated', lib);
+  return lib;
+}
+
 async function rescan() {
   if (scanning) return scanning;
   scanning = (async () => {
@@ -289,12 +310,59 @@ function launch(game) {
 // Steam only installs a paused/queued update when the game is started. So: start it,
 // let Steam update first, and close the game the moment it actually opens.
 const updateOnly = new Map(); // appid -> expiry
-function updateGame(g) {
+async function updateGame(g) {
   if (!g || g.source !== 'steam') return { ok: false, error: 'Only Steam games can be updated from Lumen' };
+  // Best: tell Steam directly to start the update (needs Steam control switched on)
+  if (steamctl && steamctl.enabled()) {
+    try { await steamctl.resume(g.appid); return { ok: true, via: 'steam' }; } catch { /* fall back */ }
+  }
   updateOnly.set(g.appid, Date.now() + 4 * 3600 * 1000);
   steam.launch(steamInfo.path, g.appid, (u) => shell.openExternal(u));
-  tracker.boost(4 * 3600 * 1000);
-  return { ok: true };
+  tracker.boost(10 * 60 * 1000);
+  return { ok: true, via: 'launch' };
+}
+
+// Free space on each drive that has a Steam library
+function diskSpace() {
+  const seen = new Set();
+  const out = [];
+  for (const lib of steamInfo.libraries || []) {
+    try {
+      const st = fs.statfsSync(lib);
+      const key = `${st.blocks}:${st.bsize}:${st.bfree}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const root = IS_WIN ? path.parse(lib).root.replace(/\\$/, '') : lib;
+      out.push({ path: lib, label: root, free: st.bavail * st.bsize, total: st.blocks * st.bsize });
+    } catch { /* drive gone */ }
+  }
+  return out;
+}
+
+async function restartSteam() {
+  shell.openExternal('steam://exit');
+  // wait for Steam to close (up to 25s), then open it again
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const procs = await killer.listProcesses().catch(() => []);
+    if (!procs.some((p) => /(^|[\\/])steam(\.exe)?$/i.test(p.exe || ''))) break;
+  }
+  await new Promise((r) => setTimeout(r, 1500));
+  shell.openExternal('steam://open/main');
+  return true;
+}
+
+// Optional "you've been playing a while" reminder
+function startReminder(appid) {
+  clearInterval(reminderTimer);
+  const mins = Number(settings.playReminder) || 0;
+  if (!mins) return;
+  const started = Date.now();
+  reminderTimer = setInterval(() => {
+    const g = library && library.games.find((x) => x.appid === appid);
+    const h = Math.round((Date.now() - started) / 360000) / 10;
+    notify('Time for a break?', `You've been playing ${g ? g.name : 'for'} ${h} hour${h === 1 ? '' : 's'}. Stretch, drink some water 💧`);
+  }, mins * 60000);
 }
 async function onGameStarted(appid) {
   const until = updateOnly.get(appid);
@@ -353,6 +421,25 @@ ipcMain.handle('game:launch', (_e, id) => launch(findGame(id)));
 ipcMain.handle('game:stop', (_e, id) => stopGame(findGame(id)));
 ipcMain.handle('game:update', (_e, id) => updateGame(findGame(id)));
 ipcMain.handle('game:updating', () => [...updateOnly.keys()]);
+ipcMain.handle('disk:get', () => diskSpace());
+ipcMain.handle('steamctl:status', async () => (steamctl ? steamctl.status() : { state: 'nosteam' }));
+ipcMain.handle('steamctl:enable', async (_e, on) => {
+  try { steamctl.setEnabled(!!on); return { ok: true, status: await steamctl.status() }; } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('steam:restart', () => restartSteam());
+ipcMain.handle('dl:action', async (_e, action, appid) => {
+  if (!steamctl || !steamctl.enabled()) return { ok: false, error: 'Switch on Steam control in Settings → Library first' };
+  try {
+    if (action === 'pauseAll') await steamctl.pauseAll();
+    else if (action === 'resumeAll') await steamctl.resumeAll();
+    else if (['pause', 'resume', 'queue', 'top', 'remove'].includes(action)) await steamctl[action](appid);
+    else return { ok: false, error: 'Unknown action' };
+    setTimeout(() => dl && dl.poll(), 1500);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: /ECONNREFUSED|not answering|fetch failed/i.test(e.message) ? 'Steam isn\'t open, or needs restarting once after switching Steam control on' : e.message };
+  }
+});
 ipcMain.handle('game:folder', (_e, id) => { const g = findGame(id); if (g && g.installDir) shell.openPath(g.installDir); });
 ipcMain.handle('game:store', (_e, id) => {
   const g = findGame(id);
@@ -494,7 +581,8 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (patch.hotkey !== undefined) registerHotkey();
   if (patch.launchOnStartup !== undefined) applyLoginItem();
   if (patch.lowEnd !== undefined && dl) dl.start(settings.lowEnd ? 5000 : 2000);
-  const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd);
+  const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd) || (before.frameRate || 'vsync') !== (settings.frameRate || 'vsync');
+  if (patch.lowEnd !== undefined && tracker) tracker.scanEvery = settings.lowEnd ? 30000 : 10000;
   const needsRescan = ['steamPath', 'includeEpic', 'onlineArt'].some((k) => patch[k] !== undefined);
   if (patch.onlineArt) fetchOnlineArt();
   if (social && (patch.appearOffline !== undefined || patch.sharePlaying !== undefined || patch.friendsServer !== undefined)) social.start();
@@ -562,8 +650,10 @@ app.whenReady().then(async () => {
   app.setAppUserModelId('uk.archie.lumen');
   tracker = new Tracker();
   dl = new Downloads();
+  steamctl = new SteamControl(() => steamInfo.path);
+  tracker.ignore = () => new Set((settings.backgroundApps || []).map(String));
   tracker.games = () => (library ? library.games : [])
-    .filter((g) => g.installed && g.installDir && (g.source === 'steam' || g.source === 'epic'))
+    .filter((g) => g.installed && g.installDir && (g.source === 'steam' || g.source === 'epic') && !tracker.ignore().has(g.appid))
     .map((g) => ({ appid: g.appid, dir: g.installDir }));
   tracker.scanEvery = settings.lowEnd ? 30000 : 10000;
   social = new Social(() => settings);
@@ -598,13 +688,15 @@ app.whenReady().then(async () => {
   tracker.on('started', (d) => {
     if (updateOnly.has(d.appid)) { onGameStarted(d.appid); return; } // don't announce a game we're about to close
     send('game:running', d); social.poke(); refreshTrayMenu();
+    startReminder(d.appid);
   });
   tracker.on('stopped', (d) => {
     send('game:stopped', d);
     social.poke();
     refreshTrayMenu();
+    clearInterval(reminderTimer);
     // Steam updates playtime after a session; refresh shortly after
-    setTimeout(() => rescan().then((lib) => send('library:updated', lib)), 4000);
+    setTimeout(rescanAndSend, 4000);
   });
   dl.on('change', (list) => send('downloads:changed', list));
   dl.on('finished', async (item) => {

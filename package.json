@@ -1,7 +1,7 @@
 {
   "name": "lumen-launcher",
   "productName": "Lumen",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "description": "A clean, fast game launcher for your Steam, Epic and other games.",
   "main": "main.js",
   "author": {
@@ -17,7 +17,8 @@
     "dist:linux": "electron-builder --linux AppImage rpm flatpak"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "electron": "^33.2.0",

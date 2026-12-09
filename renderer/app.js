@@ -208,6 +208,7 @@ const isFav = (g) => (S.settings.favorites || []).includes(g.id);
 const gameById = (id) => (S.lib ? S.lib.games.find((g) => g.id === id) : null);
 const gameByAppid = (appid) => (S.lib ? S.lib.games.find((g) => g.appid === String(appid)) : null);
 const isRunning = (g) => !!(S.running && g && g.appid === S.running);
+const isBackground = (g) => !!g && (S.settings.backgroundApps || []).map(String).includes(String(g.appid));
 const byRecent = (a, b) => b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name);
 
 /* =============== cards =============== */
@@ -222,6 +223,7 @@ function card(g) {
   if (isRunning(g)) badges.insertAdjacentHTML('beforeend', '<span class="b live">Playing</span>');
   const d = S.dlMap[g.appid];
   if (d) badges.insertAdjacentHTML('beforeend', `<span class="b dl">${stateLabel(d.state)}</span>`);
+  else if (isBackground(g)) badges.insertAdjacentHTML('beforeend', '<span class="b">Background</span>');
   else if (g.source !== 'steam') badges.insertAdjacentHTML('beforeend', `<span class="b">${sourceLabel(g)}</span>`);
   if (isFav(g)) badges.insertAdjacentHTML('beforeend', `<span class="fav">${icon('star')}</span>`);
   el.appendChild(badges);
@@ -402,8 +404,9 @@ async function toggleFav(g) {
 function pickFeature(all) {
   const running = all.find(isRunning);
   if (running) return running;
-  const played = all.filter((g) => g.installed && g.lastPlayed).sort(byRecent);
-  return played[0] || all.find((g) => g.installed) || all[0];
+  const games = all.filter((g) => !isBackground(g));
+  const played = games.filter((g) => g.installed && g.lastPlayed).sort(byRecent);
+  return played[0] || games.find((g) => g.installed) || games[0] || all[0];
 }
 
 function renderHome() {
@@ -429,7 +432,7 @@ function renderHome() {
   paintPlay($('#featurePlay'), f);
 
   // Jump back in
-  const recent = all.filter((g) => g.id !== f.id && g.lastPlayed).sort(byRecent).slice(0, 4);
+  const recent = all.filter((g) => g.id !== f.id && g.lastPlayed && !isBackground(g)).sort(byRecent).slice(0, 4);
   $('#secRecent').hidden = !recent.length;
   const rr = $('#recentRow');
   rr.innerHTML = '';
@@ -774,10 +777,29 @@ function waitLabel(d) {
   return d.state === 'paused' ? 'Paused' : 'Queued';
 }
 
+function steamctlBanner() {
+  const st = (S.steamctl || {}).state;
+  if (st === 'ready' || st === 'nosteam' || !S.downloads.length) return '';
+  if (st === 'restart') return `<div class="ctl-banner">${icon('refresh')}<div class="grow"><b>Restart Steam once to finish switching on download controls</b><small>Steam only reads the setting when it starts.</small></div><button class="btn" data-ctl="restart">Restart Steam</button></div>`;
+  return `<div class="ctl-banner">${icon('sliders')}<div class="grow"><b>Want pause, resume, queue and stop buttons?</b><small>Switch on Steam control and Lumen can manage downloads like Steam does, and update games without opening them.</small></div><button class="btn" data-ctl="enable">Switch on</button></div>`;
+}
+
+function renderDisks() {
+  const el = $('#dlDisks');
+  if (!el) return;
+  el.innerHTML = (S.disks || []).map((d) => {
+    const used = d.total ? 1 - d.free / d.total : 0;
+    return `<div class="disk ${used > 0.9 ? 'low' : ''}"><div class="disk-top"><b>${esc(d.label)}</b><span>${fmtBytes(d.free)} free of ${fmtBytes(d.total)}</span></div><div class="pbar sm"><i style="width:${Math.round(used * 100)}%"></i></div></div>`;
+  }).join('');
+}
+
 function renderDownloads() {
   const wrap = $('#dlList');
   const sum = $('#dlSummary');
   const list = S.downloads;
+  const ctl = (S.steamctl || {}).state === 'ready';
+  $('#dlCtl').innerHTML = steamctlBanner();
+  $('#dlPauseAll').hidden = !ctl || !list.length;
   if (!list.length) {
     sum.innerHTML = '';
     wrap.dataset.key = '';
@@ -794,7 +816,7 @@ function renderDownloads() {
   ].join('');
 
   // Rebuild only when the set of items or their state changes; otherwise update numbers in place
-  const key = list.map((d) => `${d.appid}:${isActive(d) ? 'a' : 'w'}:${S.updating.has(d.appid) ? 'u' : ''}`).join(',');
+  const key = (ctl ? 'c|' : '') + list.map((d) => `${d.appid}:${isActive(d) ? 'a' : d.state}:${S.updating.has(d.appid) ? 'u' : ''}`).join(',');
   if (wrap.dataset.key !== key) {
     wrap.dataset.key = key;
     let html = '';
@@ -814,11 +836,11 @@ function renderDownloads() {
             <div><small>Speed</small><b data-f="speed"></b></div>
             <div><small>Time left</small><b data-f="eta"></b></div>
           </div>
-          <div class="actions">${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View game</button>` : ''}<button class="btn ghost" data-dlsteam>${icon('external')}Open in Steam</button></div>
+          <div class="actions">${ctl ? `<button class="btn" data-dl="pause" data-appid-btn="${d.appid}">${icon('pause')}Pause</button><button class="btn ghost danger-t" data-dl="remove" data-appid-btn="${d.appid}">${icon('stop')}Stop</button>` : ''}${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View game</button>` : ''}<button class="btn ghost" data-dlsteam>${icon('external')}Open in Steam</button></div>
         </div></div>`;
     });
     if (waiting.length) {
-      html += `<div class="dl-sec"><h4>Up next · ${waiting.length}</h4><p class="muted">Steam only installs these when the game starts. <b>Update</b> starts it, lets Steam install the update, then closes the game straight away.</p></div>`;
+      html += `<div class="dl-sec"><h4>Up next · ${waiting.length}</h4>${ctl ? '' : '<p class="muted">Steam only installs these when the game starts. <b>Update</b> starts it, lets Steam install the update, then closes the game straight away.</p>'}</div>`;
       waiting.forEach((d, i) => {
         const g = gameByAppid(d.appid);
         const upd = S.updating.has(d.appid);
@@ -827,7 +849,9 @@ function renderDownloads() {
           <div class="grow"><div class="name">${esc(d.name)}</div>
             <div class="sub"><span class="state ${upd ? 'downloading' : d.state}" data-f="state"></span><span data-f="size"></span></div>
             <div class="pbar sm"><i data-f="bar" style="width:0"></i></div></div>
-          <div class="actions">${g && g.installed && !upd ? `<button class="btn" data-dlupdate="${esc(g.id)}">${icon('download')}Update</button><button class="btn ghost" data-play="${esc(g.id)}">Update &amp; play</button>` : ''}${upd ? '<span class="spin-s"></span>' : ''}${g ? `<button class="btn ghost icon-only" data-open="${esc(g.id)}" title="View game">${icon('chev')}</button>` : ''}</div>
+          <div class="actions">${ctl
+            ? `<button class="btn" data-dl="resume" data-appid-btn="${d.appid}">${icon('download')}${d.state === 'paused' ? 'Resume' : 'Update now'}</button>${d.state === 'paused' ? `<button class="btn ghost" data-dl="queue" data-appid-btn="${d.appid}">Add to queue</button>` : `<button class="btn ghost" data-dl="pause" data-appid-btn="${d.appid}">${icon('pause')}Pause</button>`}<button class="btn ghost icon-only danger-t" data-dl="remove" data-appid-btn="${d.appid}" title="Stop and remove from queue">${icon('stop')}</button>`
+            : `${g && g.installed && !upd ? `<button class="btn" data-dlupdate="${esc(g.id)}">${icon('download')}Update</button><button class="btn ghost" data-play="${esc(g.id)}">Update &amp; play</button>` : ''}${upd ? '<span class="spin-s"></span>' : ''}`}${g ? `<button class="btn ghost icon-only" data-open="${esc(g.id)}" title="View game">${icon('chev')}</button>` : ''}</div>
         </div>`;
       });
     }
@@ -894,6 +918,7 @@ const group = (title, rows) => `<div class="set-group">${title ? `<h4>${title}</
 
 async function renderSettings() {
   const s = S.settings, le = !!s.lowEnd, body = $('#setBody');
+  if (S.setTab === 'library' && !S.steamctl) { S.steamctl = { state: '…' }; api.steamctlStatus().then((st) => { S.steamctl = st; if (S.view === 'settings' && S.setTab === 'library') renderSettings(); }); }
   const tabs = $('#setTabs');
   if (!$('.pill-ind', tabs)) tabs.insertAdjacentHTML('afterbegin', '<span class="pill-ind"></span>');
   setChipActive(tabs, S.setTab);
@@ -906,6 +931,7 @@ async function renderSettings() {
       row('Smooth scrolling', 'Glides when you scroll with a mouse wheel.', sw(!le && !s.noAnimations && s.smoothScroll), { key: 'smoothScroll', locked: le || s.noAnimations }),
       row('Disable background glow', 'Removes the blurred cover art behind everything.', sw(le || s.noAmbient), { key: 'noAmbient', locked: le }),
       row('Low-resolution artwork', 'Uses small header images instead of full 1920px backgrounds.', sw(le || s.lowResArt), { key: 'lowResArt', locked: le }),
+      row('Frame rate', 'V-Sync matches your monitor\'s refresh rate (smooth, no tearing, least power). Unlimited renders as fast as possible. Needs a restart.', seg('frameRate', [['vsync', 'V-Sync'], ['unlimited', 'Unlimited']], S.settings.frameRate || 'vsync')),
       row('System stats refresh', 'How often CPU and RAM update in the top bar.', seg('statsInterval', [[1000, '1s'], [2000, '2s'], [5000, '5s'], [0, 'Off']], le ? 5000 : s.statsInterval), { locked: le }),
     ]);
     html += group('Advanced', [
@@ -932,6 +958,16 @@ async function renderSettings() {
     html += group('Other games', [
       ...customs.map((c) => row(esc(c.name), `<code>${esc(c.exe)}</code>`, `<button class="btn ghost" data-crename="${esc(c.id)}">${icon('edit')}Rename</button><button class="btn danger" data-cremove="${esc(c.id)}">Remove</button>`)),
       row('Add a game', S.info.platform === 'win32' ? 'Any .exe or shortcut: Minecraft, Battle.net, emulators, anything. Lumen finds a cover automatically.' : 'Any program, AppImage, script or .desktop shortcut. Lumen finds a cover automatically.', `<button class="btn" data-act="add-game">${icon('plus')}Add game</button>`),
+    ]);
+    const ctlState = (S.steamctl || {}).state;
+    const ctlText = { ready: '<span class="up">● On and connected</span>', restart: '<span style="color:var(--warn)">● On. Restart Steam once to finish.</span>', off: 'Off', unsupported: 'Your Steam version doesn\'t support this', nosteam: 'Steam not found' }[ctlState] || '…';
+    html += group('Steam control', [
+      row('Control Steam downloads', `Lets Lumen pause, resume, queue and stop downloads, and update games without opening them. It switches on Steam's local developer port (the same one Decky Loader and Millennium use). Only programs on this PC can reach it, but any of them could control Steam while it's on. Status: ${ctlText}`,
+        `${ctlState === 'restart' ? '<button class="btn ghost" id="btnRestartSteam">Restart Steam</button>' : ''}${sw(ctlState === 'ready' || ctlState === 'restart')}`, { key: '__steamctl', locked: ctlState === 'nosteam' }),
+    ]);
+    const bgApps = (s.backgroundApps || []).map((a) => gameByAppid(a)).filter(Boolean);
+    html += group('Background apps', [
+      row('Not counted as playing', bgApps.length ? `${bgApps.map((g) => esc(g.name)).join(', ')}. These run in the background, so they never show as Playing now or count towards playtime. Right-click any game to change.` : 'Nothing set. Right-click a game → Background app to stop it counting as playing.', ''),
     ]);
     const hidden = (s.hidden || []).map(gameById).filter(Boolean);
     html += group('Display', [
@@ -961,6 +997,7 @@ async function renderSettings() {
       row('Start minimised to tray', 'When it opens on startup, stay in the tray.', sw(s.startMinimized), { key: 'startMinimized', locked: !s.launchOnStartup }),
       row('Close to tray', 'The X hides Lumen instead of quitting, so playtime and downloads keep tracking.', sw(s.closeToTray), { key: 'closeToTray' }),
       row('Minimise when a game starts', 'Gets out of the way after you hit Play.', sw(s.minimizeOnLaunch), { key: 'minimizeOnLaunch' }),
+      row('Break reminder', 'A gentle notification when you\'ve been playing a while.', seg('playReminder', [[0, 'Off'], [60, '1h'], [120, '2h'], [180, '3h']], S.settings.playReminder || 0)),
       row('Download notifications', 'A desktop notification when a download or update finishes.', sw(s.notifyDownloads), { key: 'notifyDownloads' }),
       row('Show / hide hotkey', 'Works anywhere, even in game. Click the box and press a combo. Backspace clears it.', `<input class="hotkey-input" id="hotkeyInput" value="${esc(s.hotkey || '')}" placeholder="None" readonly/>`),
     ]);
@@ -976,6 +1013,14 @@ function bindSettings() {
   $('#setBody').addEventListener('click', async (e) => {
     const t = e.target;
     const keyEl = t.closest('[data-key]');
+    if (keyEl && keyEl.dataset.key === '__steamctl' && t.closest('.switch')) {
+      const on = !['ready', 'restart'].includes((S.steamctl || {}).state);
+      const r = await api.steamctlEnable(on);
+      if (!r.ok) return toast(r.error, true);
+      S.steamctl = r.status;
+      toast(on ? (r.status.state === 'ready' ? 'Steam control is on' : 'Restart Steam once to finish') : 'Steam control is off (applies next time Steam starts)');
+      return renderSettings();
+    }
     if (keyEl && (t.closest('.switch') || keyEl.classList.contains('hero-toggle'))) {
       const k = keyEl.dataset.key;
       await saveSetting({ [k]: !S.settings[k] });
@@ -987,7 +1032,7 @@ function bindSettings() {
     if (segBtn) {
       const key = segBtn.parentElement.dataset.seg;
       let v = segBtn.dataset.v;
-      if (key === 'statsInterval') v = Number(v);
+      if (key === 'statsInterval' || key === 'playReminder') v = Number(v);
       await saveSetting({ [key]: v });
       if (key === 'cardSize') renderHome();
       return renderSettings();
@@ -1005,6 +1050,7 @@ function bindSettings() {
     if (rem) { S.lib = await api.removeCustom(rem.dataset.cremove); S.settings = await api.getSettings(); refreshAll(); renderSettings(); toast('Removed from Lumen'); return; }
     const id = t.closest('button') && t.closest('button').id;
     if (id === 'btnRestart') api.restart();
+    if (id === 'btnRestartSteam') { toast('Restarting Steam…'); await api.restartSteam(); setTimeout(async () => { S.steamctl = await api.steamctlStatus(); renderSettings(); }, 12000); }
     if (id === 'btnUpdCheck') { S.update = { ...S.update, state: 'checking' }; paintUpdate(); renderSettings(); S.update = (await api.checkUpdate()) || S.update; paintUpdate(); renderSettings(); }
     if (id === 'btnUpdDownload') api.downloadUpdate();
     if (id === 'btnUpdInstall') installUpdate();
@@ -1335,9 +1381,11 @@ function showCtx(x, y, g) {
     isRunning(g) ? ['stop', 'End game', 'stop', 'danger'] : null,
     ['play', S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) ? 'Update & play' : 'Play', 'play', 'primary', !g.installed && !custom],
     S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) && g.installed ? ['update', 'Update (don\'t play)', 'download'] : null,
+    S.dlMap[g.appid] && (S.steamctl || {}).state === 'ready' && isActive(S.dlMap[g.appid]) ? ['dl-pause', 'Pause download', 'pause'] : null,
     S.dlMap[g.appid] ? ['downloads', 'Open Steam downloads', 'download'] : null,
     ['open', 'View game', 'info'],
     ['fav', isFav(g) ? 'Remove from Favourites' : 'Add to Favourites', 'star'],
+    ['bg', isBackground(g) ? 'Count as a game again' : 'Background app (don\'t count as playing)', 'eyeoff'],
     '-',
     ['art-google', 'Search Google Images for a cover', 'external'],
     ['paste-capsule', 'Paste cover from clipboard', 'image'],
@@ -1378,17 +1426,27 @@ async function gameAction(act, g) {
     case 'update': {
       const r = await api.updateGame(g.id);
       if (!r || !r.ok) return toast((r && r.error) || 'Couldn\'t start the update', true);
-      S.updating.add(g.appid); if (S.view === 'downloads') renderDownloads();
-      return toast(`Updating ${g.name}. It'll close by itself when it's done.`);
+      if (r.via !== 'steam') S.updating.add(g.appid);
+      if (S.view === 'downloads') renderDownloads();
+      return toast(r.via === 'steam' ? `Updating ${g.name}` : `Updating ${g.name}. It'll close by itself when it's done.`);
     }
     case 'open': return openGame(g.id);
     case 'fav': return toggleFav(g);
+    case 'bg': {
+      const set = new Set((S.settings.backgroundApps || []).map(String));
+      const on = !set.has(String(g.appid));
+      on ? set.add(String(g.appid)) : set.delete(String(g.appid));
+      await saveSetting({ backgroundApps: [...set] });
+      S.featureId = null; renderHome();
+      return toast(on ? `${g.name} won't show as playing or count towards playtime` : `${g.name} counts as a game again`);
+    }
     case 'folder': return api.openFolder(g.id);
     case 'store': return api.openStore(g.id);
     case 'props': return api.openProperties(g.id);
     case 'validate': toast('Steam will check the files'); return api.validate(g.id);
     case 'uninstall': return api.uninstall(g.id);
     case 'downloads': return api.openSteamDownloads();
+    case 'dl-pause': { const r = await api.dlAction('pause', g.appid); return toast(r.ok ? `Paused ${g.name}` : r.error, !r.ok); }
     case 'hide':
       await saveSetting({ hidden: [...(S.settings.hidden || []), g.id] });
       toast(`${g.name} hidden. Unhide it in Settings → Library.`);
@@ -1541,7 +1599,15 @@ function setView(v, { push = true, backward = false } = {}) {
   if (v === 'friends') { renderFriends(); api.social.refresh().then((x) => { S.social = x; if (S.view === 'friends') renderFriends(); }); }
   if (v === 'activity') renderActivity();
   if (v === 'captures') renderCaptures();
-  if (v === 'downloads') { $('#dlList').dataset.key = ''; renderDownloads(); }
+  if (v === 'downloads') {
+    $('#dlList').dataset.key = '';
+    renderDownloads();
+    Promise.all([api.steamctlStatus(), api.diskSpace()]).then(([st, disks]) => {
+      const changed = (S.steamctl || {}).state !== st.state;
+      S.steamctl = st; S.disks = disks; renderDisks();
+      if (changed) { $('#dlList').dataset.key = ''; renderDownloads(); }
+    });
+  }
   if (v === 'settings') renderSettings();
 }
 function back() {
@@ -1692,6 +1758,47 @@ function bindInput() {
     setView('downloads');
   };
   $('#openSteamDl').onclick = () => api.openSteamDownloads();
+  const dlClick = async (e) => {
+    const c = e.target.closest('[data-ctl]');
+    if (c) {
+      if (c.dataset.ctl === 'enable') {
+        const r = await api.steamctlEnable(true);
+        if (!r.ok) return toast(r.error, true);
+        S.steamctl = r.status;
+        renderDownloads();
+        return toast(r.status.state === 'ready' ? 'Download controls are on' : 'Almost done: restart Steam once');
+      }
+      if (c.dataset.ctl === 'restart') {
+        c.disabled = true; c.textContent = 'Restarting Steam…';
+        await api.restartSteam();
+        for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 2000)); S.steamctl = await api.steamctlStatus(); if (S.steamctl.state === 'ready') break; }
+        $('#dlList').dataset.key = ''; renderDownloads();
+        return toast(S.steamctl.state === 'ready' ? 'Download controls are on ✓' : 'Steam is starting. Controls will appear when it\'s ready.');
+      }
+    }
+    const a = e.target.closest('[data-dl]');
+    if (a) {
+      const act = a.dataset.dl;
+      const appid = a.dataset.appidBtn;
+      const d = S.dlMap[appid];
+      if (act === 'remove' && !(await confirmModal(`Stop ${d ? d.name : 'this download'}?`, d && d.newInstall ? 'It\'ll be removed from Steam\'s download queue. Already-downloaded data is kept, so you can carry on later.' : 'The update is removed from the queue. Steam will ask for it again before you can play.', 'Stop', true))) return;
+      a.disabled = true;
+      const r = await api.dlAction(act, appid);
+      a.disabled = false;
+      if (!r.ok) return toast(r.error, true);
+      const verb = { pause: 'Paused', resume: 'Starting', queue: 'Added to the queue:', top: 'Moved to the top:', remove: 'Stopped', pauseAll: 'Paused all downloads', resumeAll: 'Resumed all downloads' }[act];
+      return toast(d ? `${verb} ${d.name}` : verb);
+    }
+  };
+  $('#view-downloads').addEventListener('click', dlClick);
+  $('#dlPauseAll').onclick = async () => {
+    const paused = $('#dlPauseAll').dataset.paused === '1';
+    const r = await api.dlAction(paused ? 'resumeAll' : 'pauseAll');
+    if (!r.ok) return toast(r.error, true);
+    $('#dlPauseAll').dataset.paused = paused ? '0' : '1';
+    $('#dlPauseAll').lastChild.textContent = paused ? 'Pause all' : 'Resume all';
+    toast(paused ? 'Resumed all downloads' : 'Paused all downloads');
+  };
   $('#dlList').addEventListener('click', async (e) => {
     if (e.target.closest('[data-dlsteam]')) return api.openSteamDownloads();
     const u = e.target.closest('[data-dlupdate]');
@@ -1699,9 +1806,9 @@ function bindInput() {
       const g = gameById(u.dataset.dlupdate);
       const r = await api.updateGame(g.id);
       if (!r || !r.ok) return toast((r && r.error) || 'Couldn\'t start the update', true);
-      S.updating.add(g.appid);
+      if (r.via !== 'steam') S.updating.add(g.appid);
       renderDownloads();
-      toast(`Updating ${g.name}. It'll close by itself when it's done.`);
+      toast(r.via === 'steam' ? `Updating ${g.name}` : `Updating ${g.name}. It'll close by itself when it's done.`);
     }
   });
   $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast('Downloading update…'); } };
@@ -1789,6 +1896,7 @@ function bindInput() {
     if (typing()) return;
     if ((e.altKey && e.key === 'ArrowLeft') || e.key === 'Backspace') { e.preventDefault(); return back(); }
     if (e.key === '/') { e.preventDefault(); return openPalette(); }
+    if (e.key === '?') return showShortcuts();
     if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.altKey) return setView(['home', 'friends', 'activity', 'captures', 'downloads', 'settings'][Number(e.key) - 1]);
     const dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
     if (dirs[e.key] && !e.altKey) { e.preventDefault(); return moveFocus(dirs[e.key]); }
@@ -1845,6 +1953,22 @@ function bindInput() {
     if (!focusables().includes(document.activeElement)) { const l = focusables(); if (l[0]) focusEl(l[0]); }
   });
 }
+
+function showShortcuts() {
+  const rows = [['Ctrl K or /', 'Search games'], ['Arrow keys', 'Move between games'], ['Enter', 'Open game'], ['Shift Enter or P', 'Play'], ['F', 'Favourite'], ['Ctrl V', 'Paste a cover on a game'], ['Ctrl Shift V', 'Paste a background'], ['Esc / Backspace', 'Back'], ['1 – 6', 'Home, Friends, Activity, Captures, Downloads, Settings'], ['?', 'This list']];
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  bd.innerHTML = `<div class="modal" style="width:min(480px,90vw)"><h3>Keyboard shortcuts</h3><div class="keys">${rows.map(([k, d]) => `<div><kbd>${esc(k)}</kbd><span>${esc(d)}</span></div>`).join('')}</div><p class="muted" style="margin-top:14px;font-size:12px">Controller: stick moves · A select · X play · Y favourite · B back · LB/RB switch pages · Start search</p><div class="m-actions"><button class="btn">Got it</button></div></div>`;
+  document.body.appendChild(bd);
+  const close = () => { bd.remove(); document.removeEventListener('keydown', k, true); };
+  const k = (e) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === '?') { e.stopPropagation(); e.preventDefault(); close(); } };
+  document.addEventListener('keydown', k, true);
+  bd.onclick = (e) => { if (e.target === bd || e.target.closest('button')) close(); };
+}
+
+// Pause looping animations while Lumen isn't in focus (saves GPU while you play)
+window.addEventListener('blur', () => document.body.classList.add('idle'));
+window.addEventListener('focus', () => document.body.classList.remove('idle'));
 
 /* =============== boot =============== */
 (async function boot() {

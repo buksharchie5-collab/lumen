@@ -52,7 +52,10 @@ Watch the build under the **Actions** tab. It takes about 5 minutes. If the vers
 - Launches through steam.exe, with a live Starting… → Running state
 - Missing artwork fetched from Steam's store. Games you add (and Epic games) are searched by name so most get a cover automatically; optional SteamGridDB key for games not on Steam
 - Home with feature banner, Jump back in, Favourites and full library; per-game pages
-- Steam-style download bar with speed and time left
+- Steam-style download bar and Downloads page with speed, amount left and time left
+- Optional Steam control: pause, resume, queue and stop downloads, pause all, update without opening the game
+- Background apps (Wallpaper Engine etc.) never count as playing
+- End game button, break reminders, disk space per drive, V-Sync / unlimited frame rate
 - Playtime tracking, activity charts, screenshots
 - Smooth animations, plus a low-end mode that turns them all off
 - Keyboard and controller navigation, tray icon, global hotkey, start with Windows

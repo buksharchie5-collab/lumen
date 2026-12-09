@@ -163,9 +163,11 @@
       <div class="scroller"><div class="page narrow">
         <div class="page-head">
           <h1>Downloads</h1>
-          <button class="btn ghost" id="openSteamDl"><i data-icon="external"></i>Manage in Steam</button>
+          <div class="toolbar"><button class="btn ghost" id="dlPauseAll" hidden><i data-icon="pause"></i>Pause all</button><button class="btn ghost" id="openSteamDl"><i data-icon="external"></i>Manage in Steam</button></div>
         </div>
         <div class="dl-summary" id="dlSummary"></div>
+        <div class="disks" id="dlDisks"></div>
+        <div id="dlCtl"></div>
         <div id="dlList"></div>
       </div></div>
     </section>

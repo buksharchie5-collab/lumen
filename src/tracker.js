@@ -36,6 +36,7 @@ class Tracker extends EventEmitter {
     // Backup detection: games running from their folder even if Steam doesn't say so
     // (e.g. Wallpaper Engine starting with Windows, or a game opened from its .exe)
     this.games = () => [];
+    this.ignore = () => new Set(); // background apps like Wallpaper Engine
     this.scanEvery = 10000;
     this.lastScan = 0;
     this.scanHit = null;
@@ -81,6 +82,7 @@ class Tracker extends EventEmitter {
           const m = String(out).match(/RunningAppID\s+REG_DWORD\s+0x([0-9a-f]+)/i);
           if (m) id = String(parseInt(m[1], 16));
         }
+        if (this.ignore().has(id)) id = '0'; // e.g. Wallpaper Engine launched through Steam
         if (id === '0') id = (await this.processFallback()) || '0';
         else this.scanHit = null;
         this.update(id === '0' ? null : id);
@@ -101,6 +103,7 @@ class Tracker extends EventEmitter {
       } catch { /* not there */ }
     }
     let id = best ? best.id : '0';
+    if (this.ignore().has(id)) id = '0';
     if (id === '0') id = (await this.processFallback()) || '0';
     else this.scanHit = null;
     this.update(id === '0' ? null : id);
