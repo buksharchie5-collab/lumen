@@ -31,6 +31,9 @@ let lastScan = 0;
 let scanning = null;
 
 const iconPath = path.join(__dirname, 'build', 'icon.png');
+const IS_WIN = process.platform === 'win32';
+const IS_LINUX = process.platform === 'linux';
+const IS_FLATPAK = !!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info');
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 const fileUrl = (p) => pathToFileURL(p).href;
 
@@ -118,6 +121,18 @@ function registerHotkey() {
 
 function applyLoginItem() {
   if (process.platform === 'darwin' || !app.isPackaged) return;
+  if (IS_LINUX) {
+    if (IS_FLATPAK) return;
+    const file = path.join(os.homedir(), '.config', 'autostart', 'lumen.desktop');
+    try {
+      if (settings.launchOnStartup) {
+        const exec = process.env.APPIMAGE || process.execPath;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Lumen\nExec="${exec}" --autostart\nIcon=lumen\nX-GNOME-Autostart-enabled=true\n`);
+      } else if (fs.existsSync(file)) fs.unlinkSync(file);
+    } catch { /* ignore */ }
+    return;
+  }
   app.setLoginItemSettings({ openAtLogin: !!settings.launchOnStartup, args: ['--autostart'] });
 }
 
@@ -142,6 +157,16 @@ function customGames() {
   });
 }
 
+// Art found by searching the game's name (games you add, Epic games)
+function applyFoundArt(g) {
+  if (g.source === 'steam') return g;
+  const f = artwork.getFound(g.id);
+  if (!f || !f.art) return g;
+  const art = { ...g.art };
+  for (const k of ['capsule', 'hero', 'logo', 'header']) art[k] = [...(art[k] || []), ...(f.art[k] || [])];
+  return { ...g, art, artMatch: f.match };
+}
+
 function applyCustomArt(g) {
   const c = (settings.customArt || {})[g.id];
   if (!c) return g;
@@ -163,7 +188,7 @@ async function rescan() {
     const e = settings.includeEpic && process.platform === 'win32' ? epic.scan() : { found: false, path: null, games: [] };
     steamInfo = { found: s.found, path: s.path, libraries: s.libraries || [] };
     if (dl) dl.setLibraries(steamInfo.libraries);
-    const games = [...s.games, ...e.games, ...customGames()].map(applyCustomArt).sort((a, b) => a.name.localeCompare(b.name));
+    const games = [...s.games, ...e.games, ...customGames()].map(applyFoundArt).map(applyCustomArt).sort((a, b) => a.name.localeCompare(b.name));
     library = {
       games,
       steam: { found: s.found, path: s.path, libraries: s.libraries || [], count: s.games.length },
@@ -178,13 +203,45 @@ async function rescan() {
 }
 
 // Look up missing art online in the background, then refresh the UI once
+let artBusy = false;
 async function fetchOnlineArt() {
-  if (!settings.onlineArt || !library) return;
-  const ids = library.games.filter((g) => g.source === 'steam').map((g) => g.appid);
-  if (!ids.length) return;
-  const before = JSON.stringify(artwork.cached());
-  await artwork.resolve(ids);
-  if (JSON.stringify(artwork.cached()) !== before) send('library:updated', await rescan());
+  if (!settings.onlineArt || !library || artBusy) return;
+  artBusy = true;
+  try {
+    let changed = false;
+    const ids = library.games.filter((g) => g.source === 'steam').map((g) => g.appid);
+    if (ids.length) {
+      const before = JSON.stringify(artwork.cached());
+      await artwork.resolve(ids);
+      changed = JSON.stringify(artwork.cached()) !== before;
+    }
+    // Games you added + Epic games: search by name
+    const others = library.games.filter((g) => g.source !== 'steam' && artwork.needsLookup(g.id));
+    for (const g of others) {
+      const r = await artwork.findByName(g.name, { sgdbKey: settings.sgdbKey });
+      artwork.setFound(g.id, r, g.name);
+      if (r) changed = true;
+      await new Promise((res) => setTimeout(res, 400)); // be polite to Steam's store
+    }
+    if (changed) send('library:updated', await rescan());
+  } finally { artBusy = false; }
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
+
+// Start a non-Steam game, from inside a Flatpak sandbox if needed
+function spawnCustom(exe) {
+  const opts = { cwd: path.dirname(exe), detached: true, stdio: 'ignore' };
+  if (IS_LINUX && /\.desktop$/i.test(exe)) {
+    const txt = fs.readFileSync(exe, 'utf8');
+    const m = txt.match(/^Exec=(.+)$/m);
+    if (!m) throw new Error('No Exec line in .desktop file');
+    const cmd = m[1].replace(/%[a-zA-Z]/g, '').trim();
+    return IS_FLATPAK ? spawn('flatpak-spawn', ['--host', 'sh', '-c', cmd], opts) : spawn('sh', ['-c', cmd], opts);
+  }
+  if (IS_LINUX && /\.sh$/i.test(exe)) return IS_FLATPAK ? spawn('flatpak-spawn', ['--host', 'sh', exe], opts) : spawn('sh', [exe], opts);
+  if (IS_FLATPAK) return spawn('flatpak-spawn', ['--host', exe], opts);
+  return spawn(exe, [], opts);
 }
 
 /* ---------------- launching ---------------- */
@@ -201,14 +258,14 @@ function launch(game) {
       via = 'epic';
     } else if (game.source === 'custom') {
       if (!fs.existsSync(game.exe)) return { ok: false, error: 'The file has moved or been deleted' };
-      if (!/\.exe$/i.test(game.exe)) {
+      if (IS_WIN && !/\.exe$/i.test(game.exe)) {
         // shortcuts and .url files can't be spawned directly; hand them to Windows (no playtime tracking)
         shell.openPath(game.exe);
         const c0 = (settings.customGames || []).find((x) => x.id === game.id);
         if (c0) { c0.lastPlayed = Date.now(); store.saveSettings(settings); }
         return { ok: true, via: 'shell' };
       }
-      const child = spawn(game.exe, [], { cwd: path.dirname(game.exe), detached: true, stdio: 'ignore' });
+      const child = spawnCustom(game.exe);
       child.on('error', (err) => send('toast', `Couldn't start ${game.name}: ${err.message}`));
       tracker.external(game.id, child);
       child.unref();
@@ -261,17 +318,34 @@ ipcMain.handle('custom:add', async () => {
     title: 'Add a game',
     buttonLabel: 'Add game',
     properties: ['openFile'],
-    filters: [{ name: 'Programs', extensions: ['exe', 'lnk', 'bat', 'url'] }, { name: 'All files', extensions: ['*'] }],
+    filters: IS_WIN
+      ? [{ name: 'Programs', extensions: ['exe', 'lnk', 'bat', 'url'] }, { name: 'All files', extensions: ['*'] }]
+      : [{ name: 'All files', extensions: ['*'] }, { name: 'Shortcuts and scripts', extensions: ['desktop', 'sh', 'AppImage', 'x86_64'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
   const exe = r.filePaths[0];
-  let name = path.basename(exe).replace(/\.(exe|lnk|bat|url)$/i, '').replace(/[-_.]+/g, ' ').trim();
-  name = name.replace(/\b\w/g, (c) => c.toUpperCase());
+  let name = '';
+  if (/\.desktop$/i.test(exe)) { try { const m = fs.readFileSync(exe, 'utf8').match(/^Name=(.+)$/m); if (m) name = m[1].trim(); } catch { /* ignore */ } }
+  if (!name) {
+    name = artwork.cleanName(path.basename(exe)) || path.basename(exe);
+    name = name.replace(/\b\w/g, (c) => c.toUpperCase());
+  }
   const id = `custom:${crypto.randomBytes(5).toString('hex')}`;
   settings.customGames = [...(settings.customGames || []), { id, name, exe, added: Date.now() }];
   store.saveSettings(settings);
+  let found = null;
+  if (settings.onlineArt) {
+    const res = await withTimeout(artwork.findByName(name, { sgdbKey: settings.sgdbKey }), 12000);
+    artwork.setFound(id, res, name);
+    found = res ? res.match : null;
+    // Use the proper title when we're confident it's the same game
+    if (res && artwork.similarity(name, res.match) >= 0.85 && res.match.length <= 60) {
+      const c = settings.customGames.find((x) => x.id === id);
+      if (c) { c.name = res.match.replace(/[™®]/g, '').trim(); store.saveSettings(settings); }
+    }
+  }
   await rescan();
-  return { library, id };
+  return { library, id, found };
 });
 ipcMain.handle('custom:rename', async (_e, id, name) => {
   const c = (settings.customGames || []).find((x) => x.id === id);
@@ -306,6 +380,14 @@ ipcMain.handle('art:set', async (_e, id, kind) => {
   if (prev) { try { const p = new URL(prev); const fp = decodeURIComponent(p.pathname).replace(/^\/([A-Za-z]:)/, '$1'); if (path.dirname(path.normalize(fp)) === dir) fs.unlinkSync(fp); } catch { /* ignore */ } }
   return rescan();
 });
+ipcMain.handle('art:find', async (_e, id, query) => {
+  const g = findGame(id);
+  if (!g) return null;
+  const term = (query || g.name || '').trim();
+  const r = await withTimeout(artwork.findByName(term, { sgdbKey: settings.sgdbKey }), 15000);
+  if (r || !query) artwork.setFound(id, r, term);
+  return { library: await rescan(), match: r ? r.match : null, source: r ? r.source : null };
+});
 ipcMain.handle('art:reset', async (_e, id) => {
   const all = { ...(settings.customArt || {}) };
   delete all[id];
@@ -325,6 +407,7 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd);
   const needsRescan = ['steamPath', 'includeEpic', 'onlineArt'].some((k) => patch[k] !== undefined);
   if (patch.onlineArt) fetchOnlineArt();
+  if (patch.sgdbKey !== undefined) { artwork.forgetMisses(); fetchOnlineArt(); }
   if (patch.autoUpdate !== undefined && updater) updater.setAuto(settings.autoUpdate);
   return { settings, needsRestart, needsRescan };
 });
@@ -343,7 +426,7 @@ ipcMain.handle('stats:get', () => ({ cpu: cpuPercent(), memUsed: os.totalmem() -
 
 ipcMain.handle('app:dataFolder', () => shell.openPath(store.dir()));
 ipcMain.handle('app:restart', () => { quitting = true; app.relaunch(); app.exit(0); });
-ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged, flatpak: IS_FLATPAK }));
 ipcMain.handle('update:status', () => (updater ? updater.status : { state: 'dev' }));
 ipcMain.handle('update:check', () => (updater ? updater.check() : null));
 ipcMain.handle('update:download', () => updater && updater.download());

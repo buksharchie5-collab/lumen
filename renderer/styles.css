@@ -86,20 +86,20 @@ kbd { font: 11px/1 ui-monospace, "Cascadia Code", Consolas, monospace; padding: 
 .nav-btns button:hover:not(:disabled) { color: var(--fg); transform: translateX(-1px); }
 .nav-btns button:disabled { opacity: .3; cursor: default; }
 .nav-btns .ico { width: 16px; height: 16px; }
-.search-pill { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px 0 12px; min-width: 320px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--fg-3); backdrop-filter: blur(var(--blur)); transition: border-color var(--t), color var(--t); }
+.search-pill { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px 0 12px; flex: 0 1 320px; min-width: 150px; overflow: hidden; white-space: nowrap; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--fg-3); backdrop-filter: blur(var(--blur)); transition: border-color var(--t), color var(--t); }
 .search-pill span { flex: 1; text-align: left; }
 .search-pill:hover { border-color: var(--line-2); color: var(--fg-2); }
 .search-pill .ico { width: 16px; height: 16px; }
 .sys { display: flex; gap: 16px; white-space: nowrap; flex: none; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .sys-item { display: flex; gap: 6px; }
 .sys-item b { color: var(--fg-2); font-weight: 600; }
-.profile { display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(var(--blur)); }
+.profile { display: flex; flex: none; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(var(--blur)); }
 .avatar { position: relative; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #3f3f46, #18181b); overflow: hidden; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--fg-2); }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .profile b { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.15; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile small { display: block; font-size: 11px; color: var(--fg-3); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile small.on { color: var(--ok); }
-.winctl { display: flex; height: 100%; }
+.winctl { display: flex; height: 100%; flex: none; }
 .winctl button { width: 46px; height: 100%; display: grid; place-items: center; color: var(--fg-2); transition: background 150ms, color 150ms; }
 .winctl button:hover { background: rgba(255,255,255,.08); color: var(--fg); }
 .winctl button.close:hover { background: #c42b1c; color: #fff; }

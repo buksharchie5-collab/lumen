@@ -23,6 +23,7 @@ const S = {
   launching: {},
   setTab: 'performance',
   update: { state: 'idle' },
+  info: { platform: 'win32', flatpak: false },
 };
 
 /* =============== helpers =============== */
@@ -257,7 +258,7 @@ function addTile() {
   const b = document.createElement('button');
   b.className = 'add-tile reveal';
   b.dataset.act = 'add-game';
-  b.innerHTML = `${icon('plus', 28)}Add a game<small class="muted" style="font-weight:500;font-size:11.5px">any .exe</small>`;
+  b.innerHTML = `${icon('plus', 28)}Add a game<small class="muted" style="font-weight:500;font-size:11.5px">${S.info.platform === 'win32' ? 'any .exe' : 'any program'}</small>`;
   return b;
 }
 
@@ -832,17 +833,18 @@ async function renderSettings() {
     const st = L.steam || {}, ep = L.epic || {};
     html += group('Platforms', [
       row(st.found ? 'Steam' : 'Steam not found', st.found ? `<code>${esc(st.path)}</code><br/>${st.count} games across ${st.libraries.length} drive${st.libraries.length === 1 ? '' : 's'}${L.user ? ` · signed in as ${esc(L.user.name)}` : ''}` : 'Set the folder manually below.', `<button class="btn ghost" id="btnRescan">${icon('refresh')}Rescan</button>`),
-      row(ep.found ? 'Epic Games' : 'Epic Games not found', ep.found ? `${ep.count} game${ep.count === 1 ? '' : 's'} installed` : 'Install the Epic launcher to see those games here.', sw(s.includeEpic), { key: 'includeEpic' }),
+      ...(S.info.platform === 'linux' ? [] : [row(ep.found ? 'Epic Games' : 'Epic Games not found', ep.found ? `${ep.count} game${ep.count === 1 ? '' : 's'} installed` : 'Install the Epic launcher to see those games here.', sw(s.includeEpic), { key: 'includeEpic' })]),
       row('Custom Steam folder', 'Leave blank to find it automatically.', `<div class="field wide-f" style="width:300px"><input id="steamPathInput" placeholder="C:\\Program Files (x86)\\Steam" value="${esc(s.steamPath || '')}" spellcheck="false"/></div><button class="btn ghost" id="btnSavePath">Save</button>`),
     ]);
     const customs = (s.customGames || []);
     html += group('Other games', [
       ...customs.map((c) => row(esc(c.name), `<code>${esc(c.exe)}</code>`, `<button class="btn ghost" data-crename="${esc(c.id)}">${icon('edit')}Rename</button><button class="btn danger" data-cremove="${esc(c.id)}">Remove</button>`)),
-      row('Add a game', 'Any .exe or shortcut: Minecraft, Battle.net, emulators, anything. Lumen tracks playtime for .exe files it starts.', `<button class="btn" data-act="add-game">${icon('plus')}Add game</button>`),
+      row('Add a game', S.info.platform === 'win32' ? 'Any .exe or shortcut: Minecraft, Battle.net, emulators, anything. Lumen finds a cover automatically.' : 'Any program, AppImage, script or .desktop shortcut. Lumen finds a cover automatically.', `<button class="btn" data-act="add-game">${icon('plus')}Add game</button>`),
     ]);
     const hidden = (s.hidden || []).map(gameById).filter(Boolean);
     html += group('Display', [
-      row('Find missing artwork online', 'Looks up covers for games Steam hasn\'t cached, straight from Steam\'s store.', sw(s.onlineArt), { key: 'onlineArt' }),
+      row('Find missing artwork online', 'Looks up covers for games Steam hasn\'t cached, and searches Steam\'s store for games you add, so most get a cover automatically.', sw(s.onlineArt), { key: 'onlineArt' }),
+      row('SteamGridDB key (optional)', 'For games that aren\'t on Steam (Minecraft, Valorant…). Free key: steamgriddb.com → Preferences → API.', `<div class="field wide-f" style="width:260px"><input id="sgdbInput" type="password" placeholder="Paste API key" value="${esc(s.sgdbKey || '')}" spellcheck="false"/></div><button class="btn ghost" id="btnSaveSgdb">Save</button>`, { locked: !s.onlineArt }),
       row('Hide uninstalled games', 'Only show games that are installed (downloads still show).', sw(s.hideUninstalled), { key: 'hideUninstalled' }),
       row('Hidden games', hidden.length ? hidden.map((g) => esc(g.name)).join(', ') : 'Nothing hidden. Right-click any game → Hide.', hidden.length ? '<button class="btn ghost" id="btnUnhide">Unhide all</button>' : ''),
     ]);
@@ -854,11 +856,11 @@ async function renderSettings() {
       row('Update automatically', 'Downloads new versions in the background. They install when you restart Lumen or press Restart & update.', sw(S.settings.autoUpdate), { key: 'autoUpdate', locked: u.state === 'dev' }),
     ]);
     html += group('Startup & window', [
-      row('Launch on Windows startup', 'Opens Lumen when you log in.', sw(s.launchOnStartup), { key: 'launchOnStartup' }),
+      row(S.info.platform === 'win32' ? 'Launch on Windows startup' : 'Launch when you log in', S.info.flatpak ? 'Not available in the Flatpak version. Add Lumen in your desktop\'s Startup Applications instead.' : 'Opens Lumen when you log in.', sw(s.launchOnStartup && !S.info.flatpak), { key: 'launchOnStartup', locked: S.info.flatpak }),
       row('Start minimised to tray', 'When it opens on startup, stay in the tray.', sw(s.startMinimized), { key: 'startMinimized', locked: !s.launchOnStartup }),
       row('Close to tray', 'The X hides Lumen instead of quitting, so playtime and downloads keep tracking.', sw(s.closeToTray), { key: 'closeToTray' }),
       row('Minimise when a game starts', 'Gets out of the way after you hit Play.', sw(s.minimizeOnLaunch), { key: 'minimizeOnLaunch' }),
-      row('Download notifications', 'A Windows notification when a download or update finishes.', sw(s.notifyDownloads), { key: 'notifyDownloads' }),
+      row('Download notifications', 'A desktop notification when a download or update finishes.', sw(s.notifyDownloads), { key: 'notifyDownloads' }),
       row('Show / hide hotkey', 'Works anywhere, even in game. Click the box and press a combo. Backspace clears it.', `<input class="hotkey-input" id="hotkeyInput" value="${esc(s.hotkey || '')}" placeholder="None" readonly/>`),
     ]);
     html += group('Data', [
@@ -907,6 +909,7 @@ function bindSettings() {
     if (id === 'btnUpdInstall') installUpdate();
     if (id === 'btnRescan') { S.lib = await api.rescan(); S.captures = null; refreshAll(); toast(`Found ${S.lib.games.length} games`); renderSettings(); }
     if (id === 'btnSavePath') { await saveSetting({ steamPath: $('#steamPathInput').value.trim() }); toast('Steam folder saved'); renderSettings(); }
+    if (id === 'btnSaveSgdb') { await saveSetting({ sgdbKey: $('#sgdbInput').value.trim() }); toast($('#sgdbInput').value.trim() ? 'Key saved. Looking for missing covers…' : 'Key removed'); renderSettings(); }
     if (id === 'btnUnhide') { await saveSetting({ hidden: [] }); renderHome(); renderSettings(); }
     if (id === 'btnData') api.openDataFolder();
     if (id === 'btnResetAct') {
@@ -1045,6 +1048,8 @@ function showCtx(x, y, g) {
     ['art-hero', 'Set background image…', 'image'],
     ['art-logo', 'Set logo image…', 'image'],
     hasArt ? ['art-reset', 'Reset artwork', 'refresh'] : null,
+    !steam ? ['art-find', 'Find cover online', 'search'] : null,
+    !steam ? ['art-search', 'Search for a different cover…', 'search'] : null,
     '-',
     ['folder', 'Browse local files', 'folder'],
     steam ? ['store', 'Store page', 'bag'] : null,
@@ -1098,6 +1103,15 @@ async function gameAction(act, g) {
       if (lib) { S.lib = lib; S.settings = await api.getSettings(); S.featureId = null; refreshAll(); toast('Artwork updated'); }
       return;
     }
+    case 'art-find': case 'art-search': {
+      let q = null;
+      if (act === 'art-search') { q = await promptModal('Search Steam for which game?', g.artMatch || g.name); if (!q) return; }
+      toast('Searching for a cover…');
+      const r = await api.findArt(g.id, q);
+      if (!r) return;
+      S.lib = r.library; S.featureId = null; refreshAll();
+      return toast(r.match ? `Found art from ${r.match}` : 'No match found. Try a different name, or right-click → Set cover image.', !r.match);
+    }
     case 'art-reset':
       S.lib = await api.resetArt(g.id); S.settings = await api.getSettings(); S.featureId = null; refreshAll(); return toast('Artwork reset');
     default:
@@ -1110,7 +1124,7 @@ async function addGame() {
   S.lib = r.library;
   S.settings = await api.getSettings();
   refreshAll();
-  toast('Game added. Right-click it to set a cover.');
+  toast(r.found ? `Added, with art from ${r.found}` : 'Added. No cover found online: right-click it → Search for a different cover.');
   openGame(r.id);
 }
 
@@ -1499,6 +1513,8 @@ function bindInput() {
   const t0 = performance.now();
   hydrateIcons();
   S.settings = await api.getSettings();
+  S.info = await api.info();
+  document.body.classList.add(`os-${S.info.platform}`);
   applySettings();
   bindInput();
   bindSettings();

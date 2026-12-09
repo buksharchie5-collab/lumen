@@ -268,7 +268,9 @@ function screenshots(steamPath, accountId, limit = 800) {
 // Launch through steam.exe directly. More reliable than the steam:// protocol, which can
 // silently do nothing if the protocol handler is broken or blocked.
 function launch(steamPath, appid, openExternal) {
-  const exe = steamPath && path.join(steamPath, process.platform === 'win32' ? 'steam.exe' : 'steam');
+  // Linux / Flatpak: the steam:// link goes through xdg-open (or the portal) and reaches
+  // whichever Steam is installed, native or Flatpak.
+  const exe = process.platform === 'win32' && steamPath ? path.join(steamPath, 'steam.exe') : null;
   if (exe && exists(exe)) {
     try {
       const child = spawn(exe, ['-applaunch', String(appid)], { detached: true, stdio: 'ignore', windowsHide: false });

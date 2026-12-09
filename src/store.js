@@ -26,6 +26,7 @@ const DEFAULTS = {
   includeEpic: true,
   hideUninstalled: true,
   onlineArt: true,
+  sgdbKey: '',
   favorites: [],
   hidden: [],
   customGames: [],

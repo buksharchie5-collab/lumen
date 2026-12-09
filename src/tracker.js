@@ -2,6 +2,16 @@
 // Tracks real play sessions. Steam games: watches Steam's RunningAppID registry value.
 // Custom games: Lumen starts the process itself, so it records when it exits.
 const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { parseVDF, get } = require('./vdf');
+
+// Linux Steam keeps its "registry" in a text file (native and Flatpak locations)
+const LINUX_REGISTRY = [
+  path.join(os.homedir(), '.steam', 'registry.vdf'),
+  path.join(os.homedir(), '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'registry.vdf'),
+];
 const { EventEmitter } = require('events');
 const { readJSON, writeJSON } = require('./store');
 
@@ -27,7 +37,7 @@ class Tracker extends EventEmitter {
   save() { writeJSON('activity.json', this.data); }
 
   start() {
-    if (process.platform !== 'win32') return;
+    if (process.platform !== 'win32' && process.platform !== 'linux') return;
     clearTimeout(this.timer);
     const gen = (this.gen = (this.gen || 0) + 1);
     const tick = () => this.poll().finally(() => {
@@ -44,6 +54,7 @@ class Tracker extends EventEmitter {
   }
 
   poll() {
+    if (process.platform === 'linux') return this.pollLinux();
     return new Promise((resolve) => {
       execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { windowsHide: true }, (err, out) => {
         let id = '0';
@@ -55,6 +66,21 @@ class Tracker extends EventEmitter {
         resolve();
       });
     });
+  }
+
+  async pollLinux() {
+    let best = null;
+    for (const file of LINUX_REGISTRY) {
+      try {
+        const st = await fs.promises.stat(file);
+        if (best && st.mtimeMs < best.mtime) continue;
+        const txt = await fs.promises.readFile(file, 'utf8');
+        const id = get(parseVDF(txt), 'Registry', 'HKCU', 'Software', 'Valve', 'Steam', 'RunningAppID');
+        best = { mtime: st.mtimeMs, id: String(id || '0') };
+      } catch { /* not there */ }
+    }
+    const id = best ? best.id : '0';
+    this.update(id === '0' ? null : id);
   }
 
   update(appid) {
