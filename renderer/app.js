@@ -1110,6 +1110,35 @@ function paintFriendsBadge() {
   $('#frDot').hidden = !!n || !(v.friends || []).some((f) => f.online);
 }
 
+function playerCard({ name, avatar, status, playing, foot, caption, artGame, nameId = 'pcName', avId = 'pcAv', artId = 'pcArt' }) {
+  return `<figure class="pcard" aria-label="Your player card">
+    <div class="pcard-art" id="${artId}" data-game="${esc(artGame ? artGame.id : '')}"></div>
+    <div class="pcard-body">
+      <div class="pcard-who">
+        <div class="pcard-av" id="${avId}" style="--h:${hue(name || '?')}">${avatar ? '' : esc((name || '?').slice(0, 1).toUpperCase())}</div>
+        <div style="min-width:0"><div class="pcard-name ${name ? '' : 'empty'}" id="${nameId}">${esc(name || 'Your name')}</div><div class="pcard-status ${playing ? 'playing' : ''}"><span class="dot"></span>${status}</div></div>
+      </div>
+      ${foot.length ? `<div class="pcard-foot"><span>${foot.join('</span><span>')}</span></div>` : ''}
+    </div>
+    ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}
+  </figure>`;
+}
+function fillPlayerCard(avatar, artId = 'pcArt', avId = 'pcAv') {
+  const art = document.getElementById(artId);
+  const g = art && gameById(art.dataset.game);
+  if (g) {
+    art.appendChild(placeholder(g, { small: true }));
+    art.appendChild(artImg(lowRes() ? g.art.header : [...g.art.hero, ...g.art.header], { lazy: false }));
+  }
+  const av = document.getElementById(avId);
+  if (av && avatar) { const im = new Image(); im.src = avatar; im.alt = ''; im.onerror = () => im.remove(); av.appendChild(im); av.classList.add('photo'); }
+}
+function myStatus() {
+  const playing = S.running && gameByAppid(S.running);
+  if (S.settings.appearOffline) return { playing: null, text: 'Appearing offline' };
+  return { playing, text: playing ? `Playing ${esc(playing.name)}${S.runningSince ? ` for ${fmtDur((Date.now() - S.runningSince) / 60000)}` : ''}` : 'Online' };
+}
+
 async function renderFriends() {
   const v = S.social || (S.social = await api.social.get());
   const page = $('#friendsPage');
@@ -1119,19 +1148,29 @@ async function renderFriends() {
     return;
   }
   if (!v.signedIn) {
-    page.innerHTML = `<div class="fr-hero">
-      <div class="eyebrow">New</div>
-      <h2>Play with your friends</h2>
-      <p>Make a Lumen profile, share your code, and see what your friends are playing right now.</p>
-      <div class="fr-perks">
-        <div class="fr-perk" style="animation-delay:40ms"><b>🟢 Who's on</b>See who's online and what they're playing live, with a Play too button.</div>
-        <div class="fr-perk" style="animation-delay:90ms"><b>🏆 Weekly leaderboard</b>Who played the most this week. Resets every Monday.</div>
-        <div class="fr-perk" style="animation-delay:140ms"><b>🔥 Streaks</b>Play 10 minutes a day to keep your streak going.</div>
-        <div class="fr-perk" style="animation-delay:190ms"><b>🎮 Nudges</b>Tell a friend to get on with one click. It pops up on their PC.</div>
+    const st0 = v.stats || {};
+    const user = S.lib && S.lib.user;
+    const ms = myStatus();
+    const recent = ms.playing || pickFeature(visibleGames());
+    const foot = [st0.weekMinutes ? `${fmtDur(st0.weekMinutes)} played this week` : 'Nothing played this week yet', st0.streak ? `${st0.streak} day${st0.streak === 1 ? '' : 's'} in a row` : ''].filter(Boolean);
+    page.innerHTML = `<div class="fr-onboard">
+      <div class="fr-ob-text">
+        <h2>Friends</h2>
+        <p>See what your friends are playing, tell them to get on, and compare hours each week. Pick the name they'll see.</p>
+        <label class="fr-ob-label" for="frName">Display name</label>
+        <div class="fr-join"><input id="frName" maxlength="24" value="${esc((user && user.name) || '')}" spellcheck="false" autocomplete="off"/><button class="btn" id="frCreate">Create profile</button></div>
+        <p class="fine">Only people you accept can see your card. You can hide the game you're playing, or appear offline, in Settings.</p>
       </div>
-      <div class="fr-join"><div class="field"><input id="frName" maxlength="24" placeholder="Pick a display name" value="${esc((S.lib && S.lib.user && S.lib.user.name) || '')}" spellcheck="false"/></div><button class="btn" id="frCreate">Create profile</button></div>
-      <p class="fine">Friends can see your display name, whether Lumen is open, the game you're playing and your hours this week. No email or password. Only people you accept can see any of it, and you can hide your game or appear offline in Settings → Friends.</p>
+      ${playerCard({ name: (user && user.name) || '', avatar: user && user.avatar, status: ms.text, playing: ms.playing, foot, caption: 'What your friends will see', artGame: recent })}
     </div>`;
+    fillPlayerCard(user && user.avatar);
+    $('#frName').addEventListener('input', () => {
+      const n = $('#frName').value.trim();
+      $('#pcName').textContent = n || 'Your name';
+      $('#pcName').classList.toggle('empty', !n);
+      const av = $('#pcAv');
+      if (!av.classList.contains('photo')) { av.textContent = (n || '?').slice(0, 1).toUpperCase(); av.style.setProperty('--h', hue(n || '?')); }
+    });
     return;
   }
   const st = v.stats || {};
@@ -1149,17 +1188,31 @@ async function renderFriends() {
   const behind = !board[0].me && leader.mins > myWeek ? leader.mins - myWeek : 0;
   const status = S.settings.appearOffline ? '' : S.running ? 'playing' : 'online';
 
-  let html = `<div class="page-head"><h1>Friends<span class="count">${friends.filter((f) => f.online).length ? `${friends.filter((f) => f.online).length} online` : ''}</span></h1>
-    <div class="toolbar"><button class="btn ghost" id="frRefresh">${icon('refresh')}Refresh</button></div></div>
-  <div class="fr-top">
-    <div class="fr-card me-card">${avatar(me.name, 'lg', status)}<div style="min-width:0">
-      <div class="nm">${esc(me.name)}<button id="frRename" title="Change name">${icon('edit', 15)}</button></div>
-      <div class="code-pill"><span id="frCode">${esc(me.code)}</span><button id="frCopy" title="Copy code">${icon('copy')}</button></div>
-      <div class="sub">${S.settings.appearOffline ? 'You appear offline' : 'Send your code to friends so they can add you'}</div></div></div>
-    <div class="fr-card streak-card ${st.streak >= 2 ? 'hot' : ''}"><span class="flame">🔥</span><small class="lbl">Daily streak</small><div class="big">${st.streak || 0} day${st.streak === 1 ? '' : 's'}</div><div class="sub">${streakMsg}</div></div>
-    <div class="fr-card"><small class="lbl">This week</small><div class="big">${fmtDur(myWeek)}</div><div class="sub">${friends.length ? `#${myRank} of ${board.length} friends` : 'Add friends to start a leaderboard'}${delta !== null ? ` · <span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span> vs last week` : ''}${behind ? `<br/>${fmtDur(behind)} behind ${esc(leader.name)}` : ''}</div></div>
+  const ms = myStatus();
+  const user = S.lib && S.lib.user;
+  const ahead = myRank > 1 ? board[myRank - 2] : null;
+  const ord = (n) => ['1st', '2nd', '3rd'][n - 1] || `${n}th`;
+  const rankLine = !friends.length ? 'Add a friend to start a leaderboard.'
+    : myRank === 1 ? `You're top of ${board.length} this week.`
+    : `You're ${ord(myRank)} of ${board.length}, ${fmtDur(ahead.mins - myWeek)} behind ${esc(ahead.name)}.`;
+  const vsLine = delta === null ? '' : delta >= 0 ? `${delta}% more than last week.` : `${Math.abs(delta)}% less than last week.`;
+  const streakText = st.streak ? `${st.streak} day${st.streak === 1 ? '' : 's'} in a row. ${st.playedToday ? "You've played today." : 'Play 10 minutes today to keep it going.'}` : 'Play 10 minutes a day to start a streak.';
+  let html = `<div class="fr-top2">
+    ${playerCard({ name: me.name, avatar: user && user.avatar, status: ms.text, playing: ms.playing, foot: [], artGame: ms.playing || pickFeature(visibleGames()) })}
+    <div class="fr-week">
+      <div class="fr-week-h">This week</div>
+      <div class="fr-week-n">${fmtDur(myWeek)}</div>
+      <p>${rankLine} ${vsLine}</p>
+      <p class="${st.streak && !st.playedToday ? 'warn' : ''}">${streakText}</p>
+      <div class="fr-me-actions">
+        <button class="code-btn" id="frCopy" title="Copy your code">${esc(me.code)} ${icon('copy')}</button>
+        <button class="btn ghost sm" id="frRename">${icon('edit')}Change name</button>
+        <button class="btn ghost sm" id="frRefresh">${icon('refresh')}Refresh</button>
+      </div>
+    </div>
   </div>
-  <div class="add-bar"><div class="field">${icon('userplus')}<input id="frAddCode" placeholder="Friend's code, e.g. LUMEN-7K2Q" maxlength="12" spellcheck="false"/></div><button class="btn" id="frAdd">Add friend</button>${v.error ? `<span class="muted" style="font-size:12px">⚠ ${esc(v.error)}</span>` : ''}</div>`;
+`;
+  html += `<div class="add-bar"><div class="field">${icon('userplus')}<input id="frAddCode" placeholder="Friend's code, e.g. LUMEN-7K2Q" maxlength="12" spellcheck="false"/></div><button class="btn" id="frAdd">Add friend</button>${v.error ? `<span class="muted" style="font-size:12px">⚠ ${esc(v.error)}</span>` : ''}</div>`;
 
   if ((v.incoming || []).length || (v.outgoing || []).length) {
     html += '<div class="fr-group"><h4>Requests</h4>';
@@ -1177,13 +1230,13 @@ async function renderFriends() {
   let k = 0;
   for (const [title, arr] of groups) {
     if (!arr.length) continue;
-    list += `<div class="fr-group"><h4>${title} · ${arr.length}</h4>`;
+    list += `<div class="fr-group"><h4>${title} <span>${arr.length}</span></h4>`;
     for (const f of arr) {
       const [line, cls] = friendStatusLine(f);
       const owned = f.game && gameByAppid(f.game.appid);
       const canPlay = owned && owned.installed && !isRunning(owned);
       list += `<div class="friend ${f.online ? '' : 'offline'}" data-fid="${f.id}" style="animation-delay:${Math.min(k++ * 35, 300)}ms">${avatar(f.name, '', f.game ? 'playing' : f.online ? 'online' : '')}
-        <div class="grow"><div class="fn">${esc(f.name)}${weekMins(f, wk) || f.streak ? `<span class="stk">${f.streak ? `🔥${f.streak}` : ''}</span>` : ''}</div><div class="fs ${cls}">${esc(line)}</div></div>
+        <div class="grow"><div class="fn">${esc(f.name)}${weekMins(f, wk) || f.streak ? `<span class="stk">${f.streak ? `${f.streak}-day streak` : ''}</span>` : ''}</div><div class="fs ${cls}">${esc(line)}</div></div>
         <div class="acts">${canPlay ? `<button class="btn sm" data-play="${esc(owned.id)}">${icon('play')}Play too</button>` : ''}
           ${['geton', 'fire', 'wave', 'gg'].map((n) => `<button class="nudge-btn" data-nudge="${n}" data-to="${f.id}" title="${NUDGE_TIP[n]}">${NUDGE_EMOJI[n]}</button>`).join('')}
           <button class="more" data-fr-more="${f.id}" title="More">${icon('more')}</button></div></div>`;
@@ -1192,12 +1245,12 @@ async function renderFriends() {
   }
   if (!friends.length) list = `<div class="panel" style="text-align:center;padding:40px 20px"><div style="font-size:40px;margin-bottom:10px">👋</div><h3 style="margin:0 0 6px">No friends yet</h3><p class="muted" style="margin:0 0 16px;font-size:13px">Send your code <b style="color:var(--fg)">${esc(me.code)}</b> to a friend who has Lumen, or type theirs above.</p><button class="btn" id="frCopy2">${icon('copy')}Copy my code</button></div>`;
 
-  const medals = ['🥇', '🥈', '🥉'];
   const maxM = Math.max(1, ...board.map((b) => b.mins));
-  const lb = board.slice(0, 10).map((b, i) => `<div class="lb-row ${b.me ? 'me' : ''}"><span class="rk ${i < 3 && b.mins ? 'm' : ''}">${i < 3 && b.mins ? medals[i] : i + 1}</span>${avatar(b.name)}<div class="grow"><div class="t">${esc(b.name)}${b.me ? ' (you)' : ''}</div><div class="meter"><i style="width:${(b.mins / maxM) * 100}%;animation-delay:${i * 60}ms;${b.me ? 'background:var(--accent)' : ''}"></i></div></div><span class="val">${fmtDur(b.mins)}</span></div>`).join('');
+  const lb = board.slice(0, 10).map((b, i) => `<div class="lb-row ${b.me ? 'me' : ''}"><span class="rk ${i === 0 && b.mins ? 'first' : ''}">${i + 1}</span>${avatar(b.name)}<div class="grow"><div class="t">${esc(b.name)}${b.me ? ' (you)' : ''}</div><div class="meter"><i style="width:${(b.mins / maxM) * 100}%;animation-delay:${i * 60}ms;${b.me ? 'background:var(--accent)' : ''}"></i></div></div><span class="val">${fmtDur(b.mins)}</span></div>`).join('');
 
   html += `<div class="fr-cols"><div>${list}</div><div class="panel"><div class="panel-head"><h3>This week's leaderboard</h3><small class="muted">resets Monday</small></div>${lb}</div></div>`;
   page.innerHTML = html;
+  fillPlayerCard(user && user.avatar);
 }
 
 async function socialDo(promise, okMsg) {

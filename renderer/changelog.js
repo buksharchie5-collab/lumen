@@ -1,5 +1,10 @@
 // Shown once after Lumen updates. Newest first.
 const CHANGELOG = {
+  '2.4.2': [
+    'Friends redesigned around your player card, showing the game you\'re in and your week',
+    'Nudge buttons appear when you point at a friend instead of crowding every row',
+    'Calmer headings across the app',
+  ],
   '2.4.1': [
     'Friends is switched on: make a profile in the Friends tab and add people by code',
     'Click the version number under Settings in the side bar to check for updates',
