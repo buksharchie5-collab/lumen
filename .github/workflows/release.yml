@@ -71,11 +71,18 @@ jobs:
           sudo apt-get install -y rpm flatpak flatpak-builder elfutils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - run: npm install --no-audit --no-fund
-      - name: Build and publish (AppImage + rpm)
+      - name: Build and publish (AppImage)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --linux AppImage rpm --x64 --publish always
+        run: npx electron-builder --linux AppImage --x64 --publish always
+      - name: Build and publish (Fedora rpm)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEBUG: electron-builder
+        run: npx electron-builder --linux rpm --x64 --publish always
       - name: Build and publish (Flatpak)
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEBUG: "@malept/flatpak-bundler"

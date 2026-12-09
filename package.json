@@ -1,7 +1,7 @@
 {
   "name": "lumen-launcher",
   "productName": "Lumen",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "A clean, fast game launcher for your Steam, Epic and other games.",
   "main": "main.js",
   "author": {
@@ -82,7 +82,12 @@
       }
     },
     "rpm": {
-      "artifactName": "Lumen-${version}.${arch}.${ext}"
+      "artifactName": "Lumen-${version}.${arch}.${ext}",
+      "fpm": [
+        "--rpm-rpmbuild-define=_build_id_links none",
+        "--rpm-rpmbuild-define=__os_install_post %{nil}",
+        "--rpm-rpmbuild-define=_binaries_in_noarch_packages_terminate_build 0"
+      ]
     },
     "flatpak": {
       "runtime": "org.freedesktop.Platform",
