@@ -1,0 +1,408 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, globalShortcut, nativeImage, dialog, Notification } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { pathToFileURL } = require('url');
+const store = require('./src/store');
+const steam = require('./src/steam');
+const epic = require('./src/epic');
+const artwork = require('./src/artwork');
+const Tracker = require('./src/tracker');
+const Downloads = require('./src/downloads');
+const Updater = require('./src/updater');
+
+let settings = store.loadSettings();
+if (settings.lowEnd && settings.disableGpu) app.disableHardwareAcceleration();
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+let win = null;
+let tray = null;
+let tracker = null;
+let dl = null;
+let updater = null;
+let quitting = false;
+let library = null;
+let steamInfo = { found: false, path: null, libraries: [] };
+let lastScan = 0;
+let scanning = null;
+
+const iconPath = path.join(__dirname, 'build', 'icon.png');
+const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+const fileUrl = (p) => pathToFileURL(p).href;
+
+/* ---------------- window ---------------- */
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1480,
+    height: 900,
+    minWidth: 1040,
+    minHeight: 660,
+    frame: false,
+    show: false,
+    backgroundColor: '#09090b',
+    icon: iconPath,
+    title: 'Lumen',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: true,
+    },
+  });
+  win.removeMenu();
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => {
+    const hiddenStart = settings.startMinimized && process.argv.includes('--autostart');
+    if (!hiddenStart) win.show();
+  });
+  win.on('close', (e) => {
+    if (!quitting && settings.closeToTray) { e.preventDefault(); win.hide(); }
+  });
+  win.on('maximize', () => send('win:state', { maximized: true }));
+  win.on('unmaximize', () => send('win:state', { maximized: false }));
+  win.on('focus', () => {
+    if (Date.now() - lastScan > 45000) rescan().then((lib) => send('library:updated', lib));
+  });
+  // Mouse back button
+  win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') send('nav:back'); });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function toggleWindow() {
+  if (!win) return;
+  if (win.isVisible() && win.isFocused()) win.hide();
+  else showWindow();
+}
+
+function createTray() {
+  const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip('Lumen');
+  tray.on('click', toggleWindow);
+  refreshTrayMenu();
+}
+
+function refreshTrayMenu() {
+  if (!tray) return;
+  const recent = (library ? library.games : [])
+    .filter((g) => g.lastPlayed && g.installed)
+    .sort((a, b) => b.lastPlayed - a.lastPlayed)
+    .slice(0, 6)
+    .map((g) => ({ label: g.name, click: () => launch(g) }));
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Lumen', click: showWindow },
+    { type: 'separator' },
+    ...(recent.length ? [{ label: 'Play recent', enabled: false }, ...recent, { type: 'separator' }] : []),
+    { label: 'Quit Lumen', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+
+function registerHotkey() {
+  globalShortcut.unregisterAll();
+  if (settings.hotkey) {
+    try { globalShortcut.register(settings.hotkey, toggleWindow); } catch { /* invalid accelerator */ }
+  }
+}
+
+function applyLoginItem() {
+  if (process.platform === 'darwin' || !app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: !!settings.launchOnStartup, args: ['--autostart'] });
+}
+
+/* ---------------- library ---------------- */
+function customGames() {
+  const sessions = tracker ? tracker.summary().sessions : [];
+  return (settings.customGames || []).map((c) => {
+    const mins = sessions.filter((s) => s.appid === c.id).reduce((a, s) => a + (s.end - s.start) / 60000, 0);
+    return {
+      id: c.id,
+      source: 'custom',
+      appid: c.id,
+      name: c.name,
+      exe: c.exe,
+      installDir: path.dirname(c.exe),
+      sizeBytes: 0,
+      lastPlayed: c.lastPlayed || 0,
+      playtimeMin: Math.round(mins),
+      installed: fs.existsSync(c.exe),
+      art: { hero: [], logo: [], capsule: [], header: [] },
+    };
+  });
+}
+
+function applyCustomArt(g) {
+  const c = (settings.customArt || {})[g.id];
+  if (!c) return g;
+  const art = { ...g.art };
+  for (const k of ['capsule', 'hero', 'logo', 'header']) {
+    if (c[k]) art[k] = [c[k], ...(art[k] || [])];
+  }
+  // A custom cover doubles as a background if there's nothing else
+  if (c.capsule && !c.hero && !(art.hero || []).length) art.hero = [c.capsule];
+  if (c.hero && !c.header) art.header = [c.hero, ...(art.header || [])];
+  return { ...g, art, customArt: true };
+}
+
+async function rescan() {
+  if (scanning) return scanning;
+  scanning = (async () => {
+    lastScan = Date.now();
+    const s = steam.scan(settings, settings.onlineArt ? artwork.cached() : {});
+    const e = settings.includeEpic && process.platform === 'win32' ? epic.scan() : { found: false, path: null, games: [] };
+    steamInfo = { found: s.found, path: s.path, libraries: s.libraries || [] };
+    if (dl) dl.setLibraries(steamInfo.libraries);
+    const games = [...s.games, ...e.games, ...customGames()].map(applyCustomArt).sort((a, b) => a.name.localeCompare(b.name));
+    library = {
+      games,
+      steam: { found: s.found, path: s.path, libraries: s.libraries || [], count: s.games.length },
+      epic: { found: e.found, path: e.path, count: e.games.length },
+      custom: { count: (settings.customGames || []).length },
+      user: s.user,
+    };
+    refreshTrayMenu();
+    return library;
+  })();
+  try { return await scanning; } finally { scanning = null; }
+}
+
+// Look up missing art online in the background, then refresh the UI once
+async function fetchOnlineArt() {
+  if (!settings.onlineArt || !library) return;
+  const ids = library.games.filter((g) => g.source === 'steam').map((g) => g.appid);
+  if (!ids.length) return;
+  const before = JSON.stringify(artwork.cached());
+  await artwork.resolve(ids);
+  if (JSON.stringify(artwork.cached()) !== before) send('library:updated', await rescan());
+}
+
+/* ---------------- launching ---------------- */
+function launch(game) {
+  if (!game) return { ok: false, error: 'Game not found' };
+  if (!game.installed && game.source !== 'custom') return { ok: false, error: 'Not installed yet' };
+  let via = null;
+  try {
+    if (game.source === 'steam') {
+      via = steam.launch(steamInfo.path, game.appid, (u) => shell.openExternal(u));
+      tracker.boost();
+    } else if (game.source === 'epic') {
+      shell.openExternal(game.launchUri);
+      via = 'epic';
+    } else if (game.source === 'custom') {
+      if (!fs.existsSync(game.exe)) return { ok: false, error: 'The file has moved or been deleted' };
+      if (!/\.exe$/i.test(game.exe)) {
+        // shortcuts and .url files can't be spawned directly; hand them to Windows (no playtime tracking)
+        shell.openPath(game.exe);
+        const c0 = (settings.customGames || []).find((x) => x.id === game.id);
+        if (c0) { c0.lastPlayed = Date.now(); store.saveSettings(settings); }
+        return { ok: true, via: 'shell' };
+      }
+      const child = spawn(game.exe, [], { cwd: path.dirname(game.exe), detached: true, stdio: 'ignore' });
+      child.on('error', (err) => send('toast', `Couldn't start ${game.name}: ${err.message}`));
+      tracker.external(game.id, child);
+      child.unref();
+      const c = (settings.customGames || []).find((x) => x.id === game.id);
+      if (c) { c.lastPlayed = Date.now(); store.saveSettings(settings); }
+      via = 'exe';
+    }
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+  if (settings.minimizeOnLaunch && win) setTimeout(() => { if (win && !win.isDestroyed()) win.minimize(); }, 2500);
+  return { ok: true, via };
+}
+
+/* ---------------- system stats ---------------- */
+let prevCpu = os.cpus();
+function cpuPercent() {
+  const cur = os.cpus();
+  let idle = 0; let total = 0;
+  cur.forEach((c, i) => {
+    const p = prevCpu[i] ? prevCpu[i].times : { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 };
+    const t = c.times;
+    total += (t.user - p.user) + (t.nice - p.nice) + (t.sys - p.sys) + (t.idle - p.idle) + (t.irq - p.irq);
+    idle += t.idle - p.idle;
+  });
+  prevCpu = cur;
+  return total > 0 ? Math.round(100 * (1 - idle / total)) : 0;
+}
+
+/* ---------------- IPC ---------------- */
+const findGame = (id) => library && library.games.find((g) => g.id === id);
+
+ipcMain.handle('library:get', async () => library || rescan());
+ipcMain.handle('library:rescan', async () => rescan());
+ipcMain.handle('game:launch', (_e, id) => launch(findGame(id)));
+ipcMain.handle('game:folder', (_e, id) => { const g = findGame(id); if (g && g.installDir) shell.openPath(g.installDir); });
+ipcMain.handle('game:store', (_e, id) => {
+  const g = findGame(id);
+  if (!g) return;
+  if (g.source === 'steam') shell.openExternal(`steam://store/${g.appid}`);
+  else if (g.source === 'epic') shell.openExternal('com.epicgames.launcher://store');
+});
+ipcMain.handle('game:properties', (_e, id) => { const g = findGame(id); if (g && g.source === 'steam') shell.openExternal(`steam://gameproperties/${g.appid}`); });
+ipcMain.handle('game:uninstall', (_e, id) => { const g = findGame(id); if (g && g.source === 'steam') shell.openExternal(`steam://uninstall/${g.appid}`); });
+ipcMain.handle('game:validate', (_e, id) => { const g = findGame(id); if (g && g.source === 'steam') shell.openExternal(`steam://validate/${g.appid}`); });
+ipcMain.handle('steam:downloads', () => shell.openExternal('steam://open/downloads'));
+
+ipcMain.handle('custom:add', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Add a game',
+    buttonLabel: 'Add game',
+    properties: ['openFile'],
+    filters: [{ name: 'Programs', extensions: ['exe', 'lnk', 'bat', 'url'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const exe = r.filePaths[0];
+  let name = path.basename(exe).replace(/\.(exe|lnk|bat|url)$/i, '').replace(/[-_.]+/g, ' ').trim();
+  name = name.replace(/\b\w/g, (c) => c.toUpperCase());
+  const id = `custom:${crypto.randomBytes(5).toString('hex')}`;
+  settings.customGames = [...(settings.customGames || []), { id, name, exe, added: Date.now() }];
+  store.saveSettings(settings);
+  await rescan();
+  return { library, id };
+});
+ipcMain.handle('custom:rename', async (_e, id, name) => {
+  const c = (settings.customGames || []).find((x) => x.id === id);
+  if (c && name && name.trim()) { c.name = name.trim().slice(0, 80); store.saveSettings(settings); }
+  return rescan();
+});
+ipcMain.handle('custom:remove', async (_e, id) => {
+  settings.customGames = (settings.customGames || []).filter((x) => x.id !== id);
+  store.saveSettings(settings);
+  return rescan();
+});
+
+ipcMain.handle('art:set', async (_e, id, kind) => {
+  const r = await dialog.showOpenDialog(win, {
+    title: kind === 'hero' ? 'Choose a background image' : kind === 'logo' ? 'Choose a logo (transparent PNG works best)' : 'Choose a cover image (tall works best)',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const src = r.filePaths[0];
+  const dir = path.join(store.dir(), 'artwork');
+  fs.mkdirSync(dir, { recursive: true });
+  const safe = id.replace(/[^a-z0-9]+/gi, '_');
+  const dest = path.join(dir, `${safe}-${kind}-${Date.now()}${path.extname(src).toLowerCase()}`);
+  fs.copyFileSync(src, dest);
+  const all = { ...(settings.customArt || {}) };
+  const prev = all[id] && all[id][kind];
+  all[id] = { ...(all[id] || {}), [kind]: fileUrl(dest) };
+  settings.customArt = all;
+  store.saveSettings(settings);
+  // tidy up the old copy Lumen made (only files inside Lumen's own artwork folder)
+  if (prev) { try { const p = new URL(prev); const fp = decodeURIComponent(p.pathname).replace(/^\/([A-Za-z]:)/, '$1'); if (path.dirname(path.normalize(fp)) === dir) fs.unlinkSync(fp); } catch { /* ignore */ } }
+  return rescan();
+});
+ipcMain.handle('art:reset', async (_e, id) => {
+  const all = { ...(settings.customArt || {}) };
+  delete all[id];
+  settings.customArt = all;
+  store.saveSettings(settings);
+  return rescan();
+});
+
+ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:set', async (_e, patch) => {
+  const before = settings;
+  settings = { ...settings, ...patch };
+  store.saveSettings(settings);
+  if (patch.hotkey !== undefined) registerHotkey();
+  if (patch.launchOnStartup !== undefined) applyLoginItem();
+  if (patch.lowEnd !== undefined && dl) dl.start(settings.lowEnd ? 5000 : 2000);
+  const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd);
+  const needsRescan = ['steamPath', 'includeEpic', 'onlineArt'].some((k) => patch[k] !== undefined);
+  if (patch.onlineArt) fetchOnlineArt();
+  if (patch.autoUpdate !== undefined && updater) updater.setAuto(settings.autoUpdate);
+  return { settings, needsRestart, needsRescan };
+});
+
+ipcMain.handle('activity:get', () => tracker.summary());
+ipcMain.handle('activity:reset', () => { tracker.reset(); return tracker.summary(); });
+ipcMain.handle('downloads:get', () => (dl ? dl.list() : []));
+
+ipcMain.handle('captures:get', () => {
+  if (!library || !library.steam.found || !library.user) return [];
+  return steam.screenshots(library.steam.path, library.user.accountId);
+});
+ipcMain.handle('captures:open', (_e, p) => shell.showItemInFolder(p));
+
+ipcMain.handle('stats:get', () => ({ cpu: cpuPercent(), memUsed: os.totalmem() - os.freemem(), memTotal: os.totalmem() }));
+
+ipcMain.handle('app:dataFolder', () => shell.openPath(store.dir()));
+ipcMain.handle('app:restart', () => { quitting = true; app.relaunch(); app.exit(0); });
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }));
+ipcMain.handle('update:status', () => (updater ? updater.status : { state: 'dev' }));
+ipcMain.handle('update:check', () => (updater ? updater.check() : null));
+ipcMain.handle('update:download', () => updater && updater.download());
+ipcMain.handle('update:install', () => {
+  if (!updater) return false;
+  quitting = true; // let the window actually close instead of hiding to tray
+  if (tracker) tracker.stop();
+  return updater.install();
+});
+
+ipcMain.on('win:min', () => win && win.minimize());
+ipcMain.on('win:max', () => win && (win.isMaximized() ? win.unmaximize() : win.maximize()));
+ipcMain.on('win:close', () => win && win.close());
+
+/* ---------------- lifecycle ---------------- */
+app.on('second-instance', showWindow);
+
+app.whenReady().then(async () => {
+  app.setAppUserModelId('uk.archie.lumen');
+  tracker = new Tracker();
+  dl = new Downloads();
+  tracker.on('started', (d) => send('game:running', d));
+  tracker.on('stopped', (d) => {
+    send('game:stopped', d);
+    // Steam updates playtime after a session; refresh shortly after
+    setTimeout(() => rescan().then((lib) => send('library:updated', lib)), 4000);
+  });
+  dl.on('change', (list) => send('downloads:changed', list));
+  dl.on('finished', async (item) => {
+    const lib = await rescan();
+    send('library:updated', lib);
+    const g = lib.games.find((x) => x.appid === item.appid && x.source === 'steam');
+    if (g && g.installed && !g.download) {
+      send('downloads:finished', { id: g.id, name: g.name, newInstall: item.newInstall });
+      if (settings.notifyDownloads && Notification.isSupported() && (!win || !win.isFocused())) {
+        const n = new Notification({ title: item.newInstall ? 'Ready to play' : 'Update finished', body: `${g.name} is ready.`, icon: iconPath });
+        n.on('click', showWindow);
+        n.show();
+      }
+    }
+  });
+
+  await rescan();
+  createWindow();
+  createTray();
+  registerHotkey();
+  applyLoginItem();
+  tracker.start();
+  dl.setLibraries(steamInfo.libraries);
+  dl.start(settings.lowEnd ? 5000 : 2000);
+  setTimeout(fetchOnlineArt, 1500);
+  updater = new Updater();
+  updater.on('status', (st) => {
+    send('update:status', st);
+    if (st.state === 'ready' && tray) tray.setToolTip(`Lumen: update ${st.next} ready, restart to install`);
+  });
+  updater.start(settings.autoUpdate);
+});
+
+app.on('before-quit', () => { quitting = true; if (tracker) tracker.stop(); if (dl) dl.stop(); });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

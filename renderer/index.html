@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>Lumen</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="splash">
+    <div class="splash-inner">
+      <svg class="splash-mark" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" /><path d="M42 8 A34 34 0 0 1 42 76 Z" /></svg>
+      <div class="splash-word">LUMEN</div>
+      <div class="splash-bar"><i></i></div>
+      <div class="splash-status" id="splashStatus">Finding your games…</div>
+    </div>
+  </div>
+
+  <div id="ambient" aria-hidden="true"><img id="ambientA" alt="" /><img id="ambientB" alt="" /></div>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <header class="titlebar" id="titlebar">
+    <div class="brand"><span class="brand-mark"></span>Lumen</div>
+    <div class="nav-btns nodrag"><button id="navBack" title="Back (Alt+←)" disabled><i data-icon="back"></i></button></div>
+    <button class="search-pill nodrag" id="searchBtn"><i data-icon="search"></i><span>Search your games</span><kbd>Ctrl K</kbd></button>
+    <div class="drag-space"></div>
+    <button class="update-chip nodrag" id="updateChip" hidden><i data-icon="download"></i><span id="updateChipText">Update ready</span></button>
+    <div class="sys nodrag" id="sys">
+      <span class="sys-item" data-stat><em>CPU</em><b id="sysCpu">–</b></span>
+      <span class="sys-item" data-stat><em>RAM</em><b id="sysRam">–</b></span>
+      <span class="sys-item"><b id="clock"></b></span>
+    </div>
+    <div class="profile nodrag" id="profile"><div class="avatar" id="avatar"></div><div><b id="profileName">Offline</b><small id="profileStatus">No Steam account</small></div></div>
+    <div class="winctl nodrag">
+      <button id="winMin" title="Minimise"><i data-icon="min"></i></button>
+      <button id="winMax" title="Maximise"><i data-icon="max"></i></button>
+      <button id="winClose" class="close" title="Close"><i data-icon="close"></i></button>
+    </div>
+  </header>
+
+  <nav class="rail" id="rail">
+    <button data-view="home" class="active"><i data-icon="home"></i><span class="tip">Home</span></button>
+    <button data-view="activity"><i data-icon="activity"></i><span class="tip">Activity</span></button>
+    <button data-view="captures"><i data-icon="image"></i><span class="tip">Captures</span></button>
+    <button data-view="downloads"><i data-icon="download"></i><span class="tip">Downloads</span><span class="badge" id="dlBadge" hidden></span></button>
+    <div class="rail-gap"></div>
+    <button data-view="settings"><i data-icon="settings"></i><span class="tip">Settings</span></button>
+  </nav>
+
+  <main id="main">
+    <!-- HOME -->
+    <section class="view active" id="view-home">
+      <div class="scroller" id="homeScroll">
+        <div class="feature" id="feature">
+          <div class="feature-bg" id="featureBg"><img class="bg-img" alt="" /><img class="bg-img" alt="" /></div>
+          <div class="feature-shade"></div>
+          <div class="feature-content" id="featureContent">
+            <div class="eyebrow" id="featureEyebrow">Continue playing</div>
+            <div class="logo-slot" id="featureLogo"></div>
+            <div class="meta" id="featureMeta"></div>
+            <div class="actions">
+              <button class="btn-play" id="featurePlay"><span class="fill" style="width:0"></span><i data-icon="play"></i><span class="spin"></span><span class="lbl">Play</span></button>
+              <button class="btn-ghost" id="featureOpen"><i data-icon="info"></i>View game</button>
+              <button class="btn-icon" id="featureFav" title="Favourite"><i data-icon="star"></i></button>
+            </div>
+          </div>
+        </div>
+        <div class="home-body" id="homeBody">
+          <div class="section" id="secRecent">
+            <div class="section-head"><h3>Jump back in</h3></div>
+            <div class="wide-row" id="recentRow"></div>
+          </div>
+          <div class="section" id="secFav">
+            <div class="section-head"><h3>Favourites <small id="favCount"></small></h3></div>
+            <div class="grid" id="favGrid"></div>
+          </div>
+          <div class="section" id="secLib">
+            <div class="section-head">
+              <h3>Library <small id="libCount"></small></h3>
+              <div class="toolbar">
+                <div class="chips" id="libChips"></div>
+                <div class="field"><i data-icon="search"></i><input id="libSearch" placeholder="Filter" spellcheck="false" /></div>
+                <select id="libSort" class="select">
+                  <option value="recent">Recently played</option>
+                  <option value="name">A–Z</option>
+                  <option value="playtime">Most played</option>
+                  <option value="size">Size on disk</option>
+                  <option value="updated">Recently updated</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid" id="libGrid"></div>
+          </div>
+        </div>
+        <div class="home-body home-empty" id="homeEmpty" hidden>
+          <h2>No games found</h2>
+          <p>Lumen couldn't find a Steam install. Point it at your Steam folder in Settings → Library, or add any game's .exe yourself.</p>
+          <div class="actions"><button class="btn" data-goto="settings">Open settings</button><button class="btn ghost" data-act="add-game">Add a game</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GAME PAGE -->
+    <section class="view" id="view-game">
+      <div class="scroller" id="gameScroll">
+        <div class="g-hero">
+          <div class="g-bg" id="gameBg"><img class="bg-img" alt="" /><img class="bg-img" alt="" /></div>
+          <div class="g-shade"></div>
+          <div class="g-head" id="gameHead">
+            <div class="g-head-l">
+              <div class="logo-slot" id="gameLogo"></div>
+              <div class="meta" id="gameMeta"></div>
+              <div class="actions">
+                <button class="btn-play" id="gamePlay"><span class="fill" style="width:0"></span><i data-icon="play"></i><span class="spin"></span><span class="lbl">Play</span></button>
+                <button class="btn-icon" id="gameFav" title="Favourite (F)"><i data-icon="star"></i></button>
+                <button class="btn-icon" id="gameMore" title="More"><i data-icon="more"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="g-body" id="gameBody"></div>
+      </div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section class="view" id="view-activity">
+      <div class="scroller"><div class="page">
+        <div class="page-head"><h1>Activity</h1><small class="muted" id="actSince"></small></div>
+        <div class="stat-row" id="statRow"></div>
+        <div class="panel">
+          <div class="panel-head"><h3>Last 30 days</h3><small class="muted">hours played per day</small></div>
+          <div id="chart" class="chart"></div>
+        </div>
+        <div class="two-col">
+          <div class="panel"><div class="panel-head"><h3>Most played</h3><small class="muted">all-time</small></div><div id="topGames"></div></div>
+          <div class="panel"><div class="panel-head"><h3>Recent sessions</h3><small class="muted">tracked by Lumen</small></div><div id="sessions"></div></div>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- CAPTURES -->
+    <section class="view" id="view-captures">
+      <div class="scroller"><div class="page">
+        <div class="page-head">
+          <h1>Captures<span class="count" id="capCount"></span></h1>
+          <div class="toolbar"><select id="capFilter" class="select"><option value="">All games</option></select></div>
+        </div>
+        <div class="captures" id="captures"></div>
+      </div></div>
+    </section>
+
+    <!-- DOWNLOADS -->
+    <section class="view" id="view-downloads">
+      <div class="scroller"><div class="page narrow">
+        <div class="page-head">
+          <h1>Downloads</h1>
+          <button class="btn ghost" id="openSteamDl"><i data-icon="external"></i>Manage in Steam</button>
+        </div>
+        <div id="dlList"></div>
+      </div></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="view-settings">
+      <div class="scroller"><div class="page narrow">
+        <div class="page-head">
+          <h1>Settings</h1>
+          <div class="tabs" id="setTabs">
+            <button data-tab="performance" class="active">Performance</button>
+            <button data-tab="appearance">Appearance</button>
+            <button data-tab="library">Library</button>
+            <button data-tab="system">System</button>
+          </div>
+        </div>
+        <div id="setBody"></div>
+      </div></div>
+    </section>
+  </main>
+
+  <div class="dlbar" id="dlbar">
+    <div class="d-icon"><i data-icon="download"></i></div>
+    <div class="d-thumb" id="dlbarThumb"></div>
+    <div class="d-main">
+      <div class="d-top"><b id="dlbarTitle"></b><span id="dlbarNums"></span></div>
+      <div class="pbar"><i id="dlbarFill" style="width:0"></i></div>
+    </div>
+    <span class="d-more" id="dlbarMore"></span>
+    <button class="btn" id="dlbarPlay" hidden><i data-icon="play"></i>Play</button>
+    <span class="d-chev"><i data-icon="chev"></i></span>
+  </div>
+
+  <div class="running-pill" id="runningPill" hidden><span class="dot"></span><span id="runningText"></span></div>
+
+  <div class="palette-backdrop" id="palette" hidden>
+    <div class="palette">
+      <div class="palette-input"><i data-icon="search"></i><input id="paletteInput" placeholder="Search your games…" spellcheck="false" /><kbd>Esc</kbd></div>
+      <div class="palette-list" id="paletteList"></div>
+      <div class="palette-foot"><span><kbd>Enter</kbd> open</span><span><kbd>Shift</kbd>+<kbd>Enter</kbd> play</span><span><kbd>↑</kbd><kbd>↓</kbd> move</span></div>
+    </div>
+  </div>
+
+  <div class="lightbox" id="lightbox" hidden><img id="lightImg" alt="" /><div class="light-bar"><span id="lightCap"></span><button class="btn" id="lightShow">Show in folder</button></div></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="icons.js"></script>
+  <script src="mock.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

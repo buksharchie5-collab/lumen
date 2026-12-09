@@ -1,0 +1,55 @@
+// Browser-only preview data. Ignored inside the real app (window.lumen exists there).
+if (!window.lumen) {
+  const cdn = (id, f) => [`https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/${f}`];
+  const day = 86400000;
+  const now = Date.now();
+  const raw = [
+    [3527290, 'PEAK', 0.2, 4210, 1.1e9], [1172470, 'Apex Legends', 1, 15020, 7.8e10], [730, 'Counter-Strike 2', 3, 39120, 3.4e10],
+    [1145360, 'Hades', 9, 2840, 1.6e10], [413150, 'Stardew Valley', 40, 9100, 6.2e8], [1086940, "Baldur's Gate 3", 14, 7720, 1.4e11],
+    [892970, 'Valheim', 22, 3300, 1.2e9], [252490, 'Rust', 70, 12800, 3.1e10], [1623730, 'Palworld', 120, 1900, 2.5e10],
+    [1966720, 'Lethal Company', 5, 2450, 1.1e9], [945360, 'Among Us', 200, 600, 3e8], [367520, 'Hollow Knight', 300, 3800, 9e9],
+    [2358720, 'Black Myth: Wukong', 0, 0, 1.3e11],
+  ];
+  const games = raw.map(([id, name, ago, mins, size], i) => ({
+    id: `steam:${id}`, source: 'steam', appid: String(id), name, installDir: `C:\\Program Files (x86)\\Steam\\steamapps\\common\\${name}`, library: 'C:\\Program Files (x86)\\Steam', sizeBytes: size,
+    lastPlayed: ago ? now - ago * day : 0, lastUpdated: now - (i + 1) * 3 * day, playtimeMin: mins, installed: i !== 12, download: i === 2 ? 'downloading' : i === 12 ? 'downloading' : null,
+    art: { hero: cdn(id, 'library_hero.jpg'), logo: cdn(id, 'logo.png'), capsule: cdn(id, 'library_600x900.jpg'), header: cdn(id, 'header.jpg') },
+  }));
+  games.push({ id: 'epic:Fortnite', source: 'epic', appid: 'Fortnite', name: 'Fortnite', sizeBytes: 3.2e10, lastPlayed: now - 8 * day, playtimeMin: 0, installed: true, art: { hero: [], logo: [], capsule: [], header: [] } });
+  games.push({ id: 'custom:abc', source: 'custom', appid: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe', installDir: 'C:\\Games\\Minecraft', sizeBytes: 0, lastPlayed: now - 30 * day, playtimeMin: 310, installed: true, art: { hero: [], logo: [], capsule: [], header: [] } });
+
+  const sessions = [];
+  for (let d = 0; d < 40; d++) {
+    if (Math.random() < 0.3) continue;
+    const start = now - d * day - Math.random() * 6 * 3600000;
+    const g = games[Math.floor(Math.random() * 6)];
+    sessions.push({ appid: g.appid, start, end: start + (20 + Math.random() * 200) * 60000 });
+  }
+  let settings = { lowEnd: false, noBlur: false, noAnimations: false, noAmbient: false, lowResArt: false, smoothScroll: true, disableGpu: false, statsInterval: 2000, accent: 'mono', glass: 'normal', cardSize: 'm', showClock: true, steamPath: '', includeEpic: true, hideUninstalled: true, onlineArt: true, favorites: ['steam:3527290', 'steam:1145360'], hidden: [], customGames: [{ id: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe' }], customArt: {}, launchOnStartup: false, startMinimized: false, closeToTray: true, minimizeOnLaunch: true, notifyDownloads: true, autoUpdate: true, hotkey: 'Control+Shift+L' };
+  const lib = { games, steam: { found: true, path: 'C:\\Program Files (x86)\\Steam', libraries: ['C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary'], count: 13 }, epic: { found: true, path: '', count: 1 }, custom: { count: 1 }, user: { name: 'Archie', avatar: null } };
+  let dlp = 0.41;
+  const dls = () => [
+    { appid: '2358720', name: 'Black Myth: Wukong', state: 'downloading', total: 1.3e11, done: 1.3e11 * dlp, progress: dlp, speed: 3.1e7, eta: Math.round((1.3e11 * (1 - dlp)) / 3.1e7), newInstall: true },
+    { appid: '730', name: 'Counter-Strike 2', state: 'queued', total: 9e8, done: 0, progress: 0, speed: 0, eta: null, newInstall: false },
+  ];
+  const listeners = {};
+  const on = (k) => (cb) => { (listeners[k] = listeners[k] || []).push(cb); return () => {}; };
+  setInterval(() => { dlp = Math.min(0.99, dlp + 0.004); (listeners.dl || []).forEach((f) => f(dls())); }, 2000);
+  window.lumen = {
+    getLibrary: async () => lib, rescan: async () => lib,
+    launch: async (id) => { console.log('launch', id); setTimeout(() => (listeners.run || []).forEach((f) => f({ appid: id.split(':')[1], since: Date.now() })), 1500); return { ok: true }; },
+    openFolder: async () => {}, openStore: async () => {}, openProperties: async () => {}, uninstall: async () => {}, validate: async () => {}, openSteamDownloads: async () => {},
+    addCustom: async () => null, renameCustom: async () => lib, removeCustom: async () => lib, setArt: async () => lib, resetArt: async () => lib,
+    getSettings: async () => settings,
+    setSettings: async (p) => { settings = { ...settings, ...p }; return { settings, needsRestart: 'disableGpu' in p, needsRescan: false }; },
+    getActivity: async () => ({ since: now - 45 * day, sessions, running: null }),
+    resetActivity: async () => ({ since: now, sessions: [], running: null }),
+    getDownloads: async () => dls(),
+    getCaptures: async () => [], showCapture: async () => {},
+    getStats: async () => ({ cpu: Math.round(8 + Math.random() * 20), memUsed: 11.2e9, memTotal: 34.3e9 }),
+    openDataFolder: async () => {}, restart: async () => {}, info: async () => ({ version: '2.0.0', platform: 'win32' }),
+    updateStatus: async () => ({ state: 'ready', version: '2.1.0', next: '2.1.1', notes: 'Bug fixes' }), checkUpdate: async () => ({ state: 'latest', version: '2.1.0', checkedAt: Date.now() }), downloadUpdate: async () => {}, installUpdate: async () => true, onUpdate: on('x'),
+    minimize() {}, maximize() {}, close() {},
+    onWinState: on('x'), onLibrary: on('x'), onRunning: on('run'), onStopped: on('stop'), onDownloads: on('dl'), onDownloadDone: on('x'), onBack: on('x'), onToast: on('x'),
+  };
+}

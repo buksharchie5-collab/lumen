@@ -1,0 +1,113 @@
+'use strict';
+// Tracks real play sessions. Steam games: watches Steam's RunningAppID registry value.
+// Custom games: Lumen starts the process itself, so it records when it exits.
+const { execFile } = require('child_process');
+const { EventEmitter } = require('events');
+const { readJSON, writeJSON } = require('./store');
+
+const MIN_SESSION = 60000;
+
+class Tracker extends EventEmitter {
+  constructor() {
+    super();
+    this.data = readJSON('activity.json', { since: Date.now(), sessions: [], open: null });
+    if (!Array.isArray(this.data.sessions)) this.data.sessions = [];
+    if (this.data.open) {
+      const o = this.data.open;
+      if (o.lastSeen - o.start > MIN_SESSION) this.data.sessions.push({ appid: o.appid, start: o.start, end: o.lastSeen });
+      this.data.open = null;
+      this.save();
+    }
+    this.running = null;
+    this.timer = null;
+    this.fastUntil = 0;
+    this.lastPersist = 0;
+  }
+
+  save() { writeJSON('activity.json', this.data); }
+
+  start() {
+    if (process.platform !== 'win32') return;
+    clearTimeout(this.timer);
+    const gen = (this.gen = (this.gen || 0) + 1);
+    const tick = () => this.poll().finally(() => {
+      if (gen !== this.gen) return; // a newer loop took over
+      this.timer = setTimeout(tick, Date.now() < this.fastUntil ? 1000 : 4000);
+    });
+    tick();
+  }
+
+  // Poll every second for a while right after a launch so "Running" shows up fast
+  boost(ms = 90000) {
+    this.fastUntil = Date.now() + ms;
+    this.start();
+  }
+
+  poll() {
+    return new Promise((resolve) => {
+      execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { windowsHide: true }, (err, out) => {
+        let id = '0';
+        if (!err) {
+          const m = String(out).match(/RunningAppID\s+REG_DWORD\s+0x([0-9a-f]+)/i);
+          if (m) id = String(parseInt(m[1], 16));
+        }
+        this.update(id === '0' ? null : id);
+        resolve();
+      });
+    });
+  }
+
+  update(appid) {
+    const now = Date.now();
+    if (appid === this.running) {
+      if (appid && this.data.open) {
+        this.data.open.lastSeen = now;
+        if (now - this.lastPersist > 60000) { this.lastPersist = now; this.save(); }
+      }
+      return;
+    }
+    if (this.running && this.data.open) {
+      const s = this.data.open;
+      const dur = now - s.start;
+      if (dur > MIN_SESSION) this.data.sessions.push({ appid: s.appid, start: s.start, end: now });
+      this.data.open = null;
+      this.emit('stopped', { appid: this.running, duration: dur });
+    }
+    this.running = appid;
+    if (appid) {
+      this.data.open = { appid, start: now, lastSeen: now };
+      this.emit('started', { appid, since: now });
+    }
+    this.save();
+  }
+
+  // For games Lumen launched itself (non-Steam)
+  external(appid, child) {
+    const start = Date.now();
+    this.emit('started', { appid, since: start, external: true });
+    child.on('exit', () => {
+      const end = Date.now();
+      if (end - start > MIN_SESSION) { this.data.sessions.push({ appid, start, end }); this.save(); }
+      this.emit('stopped', { appid, duration: end - start, external: true });
+    });
+  }
+
+  stop() {
+    this.gen = (this.gen || 0) + 1;
+    clearTimeout(this.timer);
+    this.update(null);
+  }
+
+  summary() {
+    const sessions = [...this.data.sessions];
+    if (this.data.open) sessions.push({ appid: this.data.open.appid, start: this.data.open.start, end: Date.now(), live: true });
+    return { since: this.data.since, sessions, running: this.running, runningSince: this.data.open ? this.data.open.start : null };
+  }
+
+  reset() {
+    this.data = { since: Date.now(), sessions: [], open: this.running ? { appid: this.running, start: Date.now(), lastSeen: Date.now() } : null };
+    this.save();
+  }
+}
+
+module.exports = Tracker;

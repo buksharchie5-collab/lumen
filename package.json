@@ -1,0 +1,47 @@
+{
+  "name": "lumen-launcher",
+  "productName": "Lumen",
+  "version": "2.1.0",
+  "description": "A clean, fast game launcher for your Steam, Epic and other games.",
+  "main": "main.js",
+  "author": "Archie",
+  "license": "MIT",
+  "repository": "https://github.com/buksharchie5-collab/lumen",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "test": "node test/vdf.test.js"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "uk.archie.lumen",
+    "productName": "Lumen",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "src/**/*", "renderer/**/*", "build/icon.png"],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "buksharchie5-collab",
+        "repo": "lumen",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "Lumen-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true
+    }
+  }
+}

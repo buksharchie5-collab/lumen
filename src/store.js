@@ -1,0 +1,59 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { app } = require('electron');
+
+const dir = () => app.getPath('userData');
+const file = (name) => path.join(dir(), name);
+
+const DEFAULTS = {
+  // performance
+  lowEnd: false,
+  noBlur: false,
+  noAnimations: false,
+  noAmbient: false,
+  lowResArt: false,
+  smoothScroll: true,
+  disableGpu: false,
+  statsInterval: 2000,
+  // appearance
+  accent: 'mono',
+  glass: 'normal',
+  cardSize: 'm',
+  showClock: true,
+  // library
+  steamPath: '',
+  includeEpic: true,
+  hideUninstalled: true,
+  onlineArt: true,
+  favorites: [],
+  hidden: [],
+  customGames: [],
+  customArt: {},
+  // system
+  launchOnStartup: false,
+  startMinimized: false,
+  closeToTray: true,
+  minimizeOnLaunch: true,
+  notifyDownloads: true,
+  autoUpdate: true,
+  hotkey: 'Control+Shift+L',
+};
+
+function readJSON(name, fallback) {
+  try { return JSON.parse(fs.readFileSync(file(name), 'utf8')); } catch { return fallback; }
+}
+
+function writeJSON(name, data) {
+  try {
+    fs.mkdirSync(dir(), { recursive: true });
+    const tmp = file(name) + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, file(name));
+  } catch (e) { console.error('save failed', name, e); }
+}
+
+const loadSettings = () => ({ ...DEFAULTS, ...readJSON('settings.json', {}) });
+const saveSettings = (s) => writeJSON('settings.json', s);
+
+module.exports = { DEFAULTS, loadSettings, saveSettings, readJSON, writeJSON, dir, file };
