@@ -39,6 +39,7 @@ if (!window.lumen) {
   window.lumen = {
     getLibrary: async () => lib, rescan: async () => lib,
     launch: async (id) => { console.log('launch', id); setTimeout(() => (listeners.run || []).forEach((f) => f({ appid: id.split(':')[1], since: Date.now() })), 1500); return { ok: true }; },
+    stopGame: async () => { setTimeout(() => (listeners.stop || []).forEach((f) => f({ duration: 3600000 })), 400); return { ok: true, forced: false }; },
     openFolder: async () => {}, openStore: async () => {}, openProperties: async () => {}, uninstall: async () => {}, validate: async () => {}, openSteamDownloads: async () => {},
     addCustom: async () => null, renameCustom: async () => lib, removeCustom: async () => lib, setArt: async () => lib, resetArt: async () => lib, findArt: async () => ({ library: lib, match: 'Minecraft' }), pasteArt: async () => ({ ok: false, error: 'Nothing to paste' }), webArt: async () => {},
     getSettings: async () => settings,

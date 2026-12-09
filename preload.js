@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('lumen', {
   getLibrary: invoke('library:get'),
   rescan: invoke('library:rescan'),
   launch: invoke('game:launch'),
+  stopGame: invoke('game:stop'),
   openFolder: invoke('game:folder'),
   openStore: invoke('game:store'),
   openProperties: invoke('game:properties'),

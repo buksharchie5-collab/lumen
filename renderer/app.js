@@ -323,13 +323,42 @@ function paintPlay(btn, g) {
 function repaintPlays() {
   const f = gameById(S.featureId);
   if (f) paintPlay($('#featurePlay'), f);
+  $('#featureStop').hidden = !isRunning(f);
   const g = gameById(S.gameId);
   if (g) paintPlay($('#gamePlay'), g);
+  $('#gameStop').hidden = !isRunning(g);
+}
+
+function confirmModal(title, text, okLabel = 'OK', danger = false) {
+  return new Promise((resolve) => {
+    const bd = document.createElement('div');
+    bd.className = 'modal-backdrop';
+    bd.innerHTML = `<div class="modal"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}<div class="m-actions"><button class="btn ghost" data-m="no">Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-m="yes">${esc(okLabel)}</button></div></div>`;
+    document.body.appendChild(bd);
+    const yes = $('[data-m="yes"]', bd);
+    yes.focus();
+    const done = (v) => { bd.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); done(true); } };
+    document.addEventListener('keydown', key, true);
+    bd.onclick = (e) => { if (e.target === bd || e.target.dataset.m === 'no') done(false); if (e.target.dataset.m === 'yes') done(true); };
+  });
+}
+
+async function endGame(g) {
+  if (!g || !isRunning(g)) return;
+  const ok = await confirmModal(`End ${g.name}?`, 'Anything you haven\'t saved in the game will be lost. Lumen asks the game to close first, then forces it if it doesn\'t respond.', 'End game', true);
+  if (!ok) return;
+  $$('.btn-stop').forEach((b) => { b.classList.add('busy'); $('.ico', b) && (b.lastChild.textContent = 'Ending…'); });
+  toast(`Closing ${g.name}…`);
+  const r = await api.stopGame(g.id);
+  $$('.btn-stop').forEach((b) => { b.classList.remove('busy'); b.lastChild.textContent = 'End game'; });
+  if (!r || !r.ok) return toast((r && r.error) || 'Couldn\'t end the game', true);
+  toast(r.forced ? `${g.name} wasn't responding, so it was force-closed` : `${g.name} closed`);
 }
 
 async function play(g) {
   if (!g) return;
-  if (isRunning(g)) { toast(`${g.name} is already running`); return; }
+  if (isRunning(g)) { endGame(g); return; }
   const d = S.dlMap[g.appid];
   const pending = d && (d.state === 'queued' || d.state === 'paused');
   if (d && !pending) { setView('downloads'); return; }
@@ -1241,6 +1270,7 @@ function showCtx(x, y, g) {
   const steam = g.source === 'steam', custom = g.source === 'custom';
   const hasArt = !!(S.settings.customArt || {})[g.id];
   const items = [
+    isRunning(g) ? ['stop', 'End game', 'stop', 'danger'] : null,
     ['play', S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) ? 'Update & play' : 'Play', 'play', 'primary', !g.installed && !custom],
     S.dlMap[g.appid] ? ['downloads', 'Open Steam downloads', 'download'] : null,
     ['open', 'View game', 'info'],
@@ -1281,6 +1311,7 @@ async function gameAction(act, g) {
   if (!g) return;
   switch (act) {
     case 'play': return play(g);
+    case 'stop': return endGame(g);
     case 'open': return openGame(g.id);
     case 'fav': return toggleFav(g);
     case 'folder': return api.openFolder(g.id);
@@ -1599,6 +1630,9 @@ function bindInput() {
   $('#featureOpen').onclick = () => openGame(S.featureId);
   $('#featureFav').onclick = () => toggleFav(gameById(S.featureId));
   $('#gamePlay').onclick = () => play(gameById(S.gameId));
+  $('#gameStop').onclick = () => endGame(gameById(S.gameId));
+  $('#featureStop').onclick = () => endGame(gameById(S.featureId));
+  $('#pillStop').onclick = (e) => { e.stopPropagation(); endGame(gameByAppid(S.running)); };
   $('#gameFav').onclick = () => toggleFav(gameById(S.gameId));
   $('#gameMore').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); showCtx(r.left, r.bottom + 8, gameById(S.gameId)); };
   $('#gameBody').addEventListener('click', (e) => {

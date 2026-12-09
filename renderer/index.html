@@ -24,7 +24,7 @@
     <div class="nav-btns nodrag"><button id="navBack" title="Back (Alt+←)" disabled><i data-icon="back"></i></button></div>
     <button class="search-pill nodrag" id="searchBtn"><i data-icon="search"></i><span>Search your games</span><kbd>Ctrl K</kbd></button>
     <div class="drag-space"></div>
-    <div class="running-pill nodrag" id="runningPill" hidden><span class="dot"></span><span id="runningText"></span></div>
+    <div class="running-pill nodrag" id="runningPill" hidden><span class="dot"></span><span id="runningText"></span><button class="pill-stop" id="pillStop" title="End game"><i data-icon="stop" data-size="12"></i></button></div>
     <button class="update-chip nodrag" id="updateChip" hidden><i data-icon="download"></i><span id="updateChipText">Update ready</span></button>
     <div class="sys nodrag" id="sys">
       <span class="sys-item" data-stat><em>CPU</em><b id="sysCpu">–</b></span>
@@ -62,6 +62,7 @@
             <div class="meta" id="featureMeta"></div>
             <div class="actions">
               <button class="btn-play" id="featurePlay"><span class="fill" style="width:0"></span><i data-icon="play"></i><span class="spin"></span><span class="lbl">Play</span></button>
+              <button class="btn-stop" id="featureStop" hidden><i data-icon="stop"></i>End game</button>
               <button class="btn-ghost" id="featureOpen"><i data-icon="info"></i>View game</button>
               <button class="btn-icon" id="featureFav" title="Favourite"><i data-icon="star"></i></button>
             </div>
@@ -114,6 +115,7 @@
               <div class="meta" id="gameMeta"></div>
               <div class="actions">
                 <button class="btn-play" id="gamePlay"><span class="fill" style="width:0"></span><i data-icon="play"></i><span class="spin"></span><span class="lbl">Play</span></button>
+                <button class="btn-stop" id="gameStop" hidden><i data-icon="stop"></i>End game</button>
                 <button class="btn-icon" id="gameFav" title="Favourite (F)"><i data-icon="star"></i></button>
                 <button class="btn-icon" id="gameMore" title="More"><i data-icon="more"></i></button>
               </div>

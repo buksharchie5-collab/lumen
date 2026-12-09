@@ -14,6 +14,7 @@ const Tracker = require('./src/tracker');
 const Downloads = require('./src/downloads');
 const Updater = require('./src/updater');
 const Social = require('./src/social');
+const killer = require('./src/killer');
 
 let settings = store.loadSettings();
 if (settings.lowEnd && settings.disableGpu) app.disableHardwareAcceleration();
@@ -106,9 +107,11 @@ function refreshTrayMenu() {
     .sort((a, b) => b.lastPlayed - a.lastPlayed)
     .slice(0, 6)
     .map((g) => ({ label: g.name, click: () => launch(g) }));
+  const playing = runningGame();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Lumen', click: showWindow },
     { type: 'separator' },
+    ...(playing ? [{ label: `End ${playing.name}`, click: () => stopGame(playing).then((r) => { if (!r.ok) notify('Couldn\'t end the game', r.error); }) }, { type: 'separator' }] : []),
     ...(recent.length ? [{ label: 'Play recent', enabled: false }, ...recent, { type: 'separator' }] : []),
     { label: 'Quit Lumen', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -282,6 +285,26 @@ function launch(game) {
   return { ok: true, via };
 }
 
+/* ---------------- ending a game ---------------- */
+const COMMON_DIRS = () => [os.homedir(), path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'Documents'), 'C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', '/usr/bin', '/usr/local/bin', '/opt', '/']
+  .map((d) => path.resolve(d).toLowerCase());
+async function stopGame(g) {
+  if (!g) return { ok: false, error: 'Game not found' };
+  const extraPids = [];
+  const ext = tracker.externalPid(g.id);
+  if (ext) extraPids.push(ext);
+  let dir = g.source === 'custom' ? path.dirname(g.exe) : g.installDir;
+  // A game added from somewhere like Downloads: don't sweep the whole folder, just its own .exe
+  if (g.source === 'custom' && COMMON_DIRS().includes(path.resolve(dir).toLowerCase())) dir = null;
+  const r = await killer.endGame({ dir, exe: g.source === 'custom' ? g.exe : null, extraPids });
+  tracker.boost(30000);
+  return r;
+}
+const runningGame = () => {
+  const id = tracker && (tracker.running || tracker.externalRunning);
+  return id && library ? library.games.find((x) => x.appid === id) : null;
+};
+
 /* ---------------- system stats ---------------- */
 let prevCpu = os.cpus();
 function cpuPercent() {
@@ -303,6 +326,7 @@ const findGame = (id) => library && library.games.find((g) => g.id === id);
 ipcMain.handle('library:get', async () => library || rescan());
 ipcMain.handle('library:rescan', async () => rescan());
 ipcMain.handle('game:launch', (_e, id) => launch(findGame(id)));
+ipcMain.handle('game:stop', (_e, id) => stopGame(findGame(id)));
 ipcMain.handle('game:folder', (_e, id) => { const g = findGame(id); if (g && g.installDir) shell.openPath(g.installDir); });
 ipcMain.handle('game:store', (_e, id) => {
   const g = findGame(id);
@@ -541,10 +565,11 @@ app.whenReady().then(async () => {
   social.discover();
   setInterval(() => social.discover(), 3 * 3600 * 1000);
 
-  tracker.on('started', (d) => { send('game:running', d); social.poke(); });
+  tracker.on('started', (d) => { send('game:running', d); social.poke(); refreshTrayMenu(); });
   tracker.on('stopped', (d) => {
     send('game:stopped', d);
     social.poke();
+    refreshTrayMenu();
     // Steam updates playtime after a session; refresh shortly after
     setTimeout(() => rescan().then((lib) => send('library:updated', lib)), 4000);
   });

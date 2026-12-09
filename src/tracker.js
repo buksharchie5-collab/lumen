@@ -108,11 +108,18 @@ class Tracker extends EventEmitter {
   }
 
   // For games Lumen launched itself (non-Steam)
+  externalPid(appid) { return (this.ext || {})[appid] || null; }
+
   external(appid, child) {
     const start = Date.now();
+    this.ext = this.ext || {};
+    this.ext[appid] = child.pid;
+    this.externalRunning = appid;
     this.emit('started', { appid, since: start, external: true });
     child.on('exit', () => {
       const end = Date.now();
+      delete this.ext[appid];
+      if (this.externalRunning === appid) this.externalRunning = null;
       if (end - start > MIN_SESSION) { this.data.sessions.push({ appid, start, end }); this.save(); }
       this.emit('stopped', { appid, duration: end - start, external: true });
     });

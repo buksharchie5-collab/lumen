@@ -594,3 +594,14 @@ body.low-end .card { content-visibility: auto; }
 .fr-hero .fine { margin: 14px 0 0; font-size: 12px; color: var(--fg-3); line-height: 1.55; }
 .add-bar .field input::placeholder { text-transform: none; letter-spacing: 0; font-family: inherit; }
 .lb-row .rk.m { filter: none; opacity: 1; }
+
+/* end game */
+.btn-stop { display: inline-flex; align-items: center; gap: 8px; height: 50px; padding: 0 20px; border-radius: 999px; background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.3); color: var(--danger); font-weight: 650; animation: chipin 400ms var(--spring); transition: background var(--t), transform 260ms var(--spring); }
+.btn-stop:hover { background: rgba(248,113,113,.2); transform: translateY(-2px); }
+.btn-stop:active { transform: scale(.95); }
+.btn-stop .ico { width: 14px; height: 14px; }
+.btn-stop.busy { pointer-events: none; opacity: .7; }
+.pill-stop { width: 20px; height: 20px; margin: 0 -8px 0 2px; border-radius: 50%; display: grid; place-items: center; color: var(--ok); background: rgba(74,222,128,.12); transition: background var(--t), color var(--t); flex: none; }
+.pill-stop:hover { background: rgba(248,113,113,.25); color: var(--danger); }
+.modal p { color: var(--fg-2); font-size: 13.5px; line-height: 1.5; margin: -6px 0 4px; }
+.modal .btn.danger { background: var(--danger); color: #1a0505; }
