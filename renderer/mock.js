@@ -40,7 +40,7 @@ if (!window.lumen) {
     getLibrary: async () => lib, rescan: async () => lib,
     launch: async (id) => { console.log('launch', id); setTimeout(() => (listeners.run || []).forEach((f) => f({ appid: id.split(':')[1], since: Date.now() })), 1500); return { ok: true }; },
     openFolder: async () => {}, openStore: async () => {}, openProperties: async () => {}, uninstall: async () => {}, validate: async () => {}, openSteamDownloads: async () => {},
-    addCustom: async () => null, renameCustom: async () => lib, removeCustom: async () => lib, setArt: async () => lib, resetArt: async () => lib, findArt: async () => ({ library: lib, match: 'Minecraft' }),
+    addCustom: async () => null, renameCustom: async () => lib, removeCustom: async () => lib, setArt: async () => lib, resetArt: async () => lib, findArt: async () => ({ library: lib, match: 'Minecraft' }), pasteArt: async () => ({ ok: false, error: 'Nothing to paste' }), webArt: async () => {},
     getSettings: async () => settings,
     setSettings: async (p) => { settings = { ...settings, ...p }; return { settings, needsRestart: 'disableGpu' in p, needsRescan: false }; },
     getActivity: async () => ({ since: now - 45 * day, sessions, running: null }),

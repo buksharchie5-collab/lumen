@@ -17,6 +17,14 @@ Windows isn't code-signed, so click **More info → Run anyway**. If Smart App C
 
 The Flatpak needs Flathub set up (`flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`) so it can pull the Electron runtime.
 
+## Fedora quick start
+
+1. Download `Lumen-x.y.z.x86_64.rpm` from the latest release.
+2. Open a terminal in your Downloads folder and run `sudo dnf install ./Lumen-*.rpm`
+3. Open **Lumen** from your app menu. It finds Steam whether it's installed normally or as a Flatpak.
+
+Updates install themselves (Lumen asks for your password when one is ready).
+
 ## Shipping an update
 
 1. Make your changes.

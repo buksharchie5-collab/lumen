@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, globalShortcut, nativeImage, dialog, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, globalShortcut, nativeImage, dialog, Notification, clipboard, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -365,21 +365,59 @@ ipcMain.handle('art:set', async (_e, id, kind) => {
     filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
-  const src = r.filePaths[0];
+  saveCustomArt(id, kind, { srcPath: r.filePaths[0] });
+  return rescan();
+});
+// Save an image (file path or raw bytes) as a game's custom artwork
+function saveCustomArt(id, kind, { srcPath, buffer, ext }) {
   const dir = path.join(store.dir(), 'artwork');
   fs.mkdirSync(dir, { recursive: true });
   const safe = id.replace(/[^a-z0-9]+/gi, '_');
-  const dest = path.join(dir, `${safe}-${kind}-${Date.now()}${path.extname(src).toLowerCase()}`);
-  fs.copyFileSync(src, dest);
+  const dest = path.join(dir, `${safe}-${kind}-${Date.now()}${ext || (srcPath ? path.extname(srcPath).toLowerCase() : '.png')}`);
+  if (srcPath) fs.copyFileSync(srcPath, dest); else fs.writeFileSync(dest, buffer);
   const all = { ...(settings.customArt || {}) };
   const prev = all[id] && all[id][kind];
   all[id] = { ...(all[id] || {}), [kind]: fileUrl(dest) };
   settings.customArt = all;
   store.saveSettings(settings);
-  // tidy up the old copy Lumen made (only files inside Lumen's own artwork folder)
-  if (prev) { try { const p = new URL(prev); const fp = decodeURIComponent(p.pathname).replace(/^\/([A-Za-z]:)/, '$1'); if (path.dirname(path.normalize(fp)) === dir) fs.unlinkSync(fp); } catch { /* ignore */ } }
-  return rescan();
+  if (prev) {
+    try {
+      const fp = decodeURIComponent(new URL(prev).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+      if (path.dirname(path.normalize(fp)) === dir) fs.unlinkSync(fp);
+    } catch { /* ignore */ }
+  }
+}
+
+// Paste: an image copied in the browser, or a copied image link
+ipcMain.handle('art:paste', async (_e, id, kind) => {
+  const img = clipboard.readImage();
+  if (img && !img.isEmpty()) {
+    saveCustomArt(id, kind, { buffer: img.toPNG(), ext: '.png' });
+    return { ok: true, library: await rescan() };
+  }
+  const text = (clipboard.readText() || '').trim();
+  if (/^https?:\/\/\S+$/i.test(text)) {
+    try {
+      const res = await net.fetch(text, { headers: { 'User-Agent': 'Mozilla/5.0 Lumen' } });
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !type.startsWith('image/')) return { ok: false, error: 'That link isn\'t an image. In the browser, right-click the picture → Copy image.' };
+      const ext = type.includes('png') ? '.png' : type.includes('webp') ? '.webp' : type.includes('gif') ? '.gif' : '.jpg';
+      saveCustomArt(id, kind, { buffer: Buffer.from(await res.arrayBuffer()), ext });
+      return { ok: true, library: await rescan() };
+    } catch {
+      return { ok: false, error: 'Couldn\'t download that image.' };
+    }
+  }
+  return { ok: false, error: 'Nothing to paste. In the browser, right-click a picture → Copy image, then try again.' };
 });
+
+ipcMain.handle('art:web', (_e, id, kind) => {
+  const g = findGame(id);
+  if (!g) return;
+  const q = kind === 'hero' ? `${g.name} wallpaper 1920x1080` : kind === 'logo' ? `${g.name} logo png transparent` : `${g.name} game cover art`;
+  shell.openExternal(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`);
+});
+
 ipcMain.handle('art:find', async (_e, id, query) => {
   const g = findGame(id);
   if (!g) return null;

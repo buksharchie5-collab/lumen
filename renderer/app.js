@@ -1044,9 +1044,12 @@ function showCtx(x, y, g) {
     ['open', 'View game', 'info'],
     ['fav', isFav(g) ? 'Remove from Favourites' : 'Add to Favourites', 'star'],
     '-',
-    ['art-capsule', 'Set cover image…', 'image'],
-    ['art-hero', 'Set background image…', 'image'],
-    ['art-logo', 'Set logo image…', 'image'],
+    ['art-google', 'Search Google Images for a cover', 'external'],
+    ['paste-capsule', 'Paste cover from clipboard', 'image'],
+    ['paste-hero', 'Paste background from clipboard', 'image'],
+    ['art-capsule', 'Choose cover file…', 'folder'],
+    ['art-hero', 'Choose background file…', 'folder'],
+    ['art-logo', 'Choose logo file…', 'folder'],
     hasArt ? ['art-reset', 'Reset artwork', 'refresh'] : null,
     !steam ? ['art-find', 'Find cover online', 'search'] : null,
     !steam ? ['art-search', 'Search for a different cover…', 'search'] : null,
@@ -1112,10 +1115,22 @@ async function gameAction(act, g) {
       S.lib = r.library; S.featureId = null; refreshAll();
       return toast(r.match ? `Found art from ${r.match}` : 'No match found. Try a different name, or right-click → Set cover image.', !r.match);
     }
+    case 'art-google':
+      api.webArt(g.id, 'capsule');
+      return toast('Right-click a picture you like → Copy image, then come back and right-click the game → Paste cover.');
+    case 'paste-capsule': case 'paste-hero': return pasteArt(g, act.slice(6));
     case 'art-reset':
       S.lib = await api.resetArt(g.id); S.settings = await api.getSettings(); S.featureId = null; refreshAll(); return toast('Artwork reset');
     default:
   }
+}
+
+async function pasteArt(g, kind) {
+  const r = await api.pasteArt(g.id, kind);
+  if (!r || !r.ok) return toast((r && r.error) || 'Nothing to paste', true);
+  S.lib = r.library; S.settings = await api.getSettings(); S.featureId = null;
+  refreshAll();
+  toast(kind === 'hero' ? 'Background updated' : 'Cover updated');
 }
 
 async function addGame() {
@@ -1432,6 +1447,11 @@ function bindInput() {
   window.addEventListener('resize', () => { $$('.chips, .tabs').forEach((c) => moveInd(c, true)); });
 
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !typing()) {
+      const el = document.activeElement;
+      const id = (el && el.dataset && el.dataset.id) || (S.view === 'game' ? S.gameId : null);
+      if (id) { e.preventDefault(); return pasteArt(gameById(id), e.shiftKey ? 'hero' : 'capsule'); }
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#palette').hidden ? openPalette() : closePalette(); }
     if ($('.modal-backdrop')) return;
     if (!$('#palette').hidden) {

@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('lumen', {
   setArt: invoke('art:set'),
   resetArt: invoke('art:reset'),
   findArt: invoke('art:find'),
+  pasteArt: invoke('art:paste'),
+  webArt: invoke('art:web'),
   getSettings: invoke('settings:get'),
   setSettings: invoke('settings:set'),
   getActivity: invoke('activity:get'),
