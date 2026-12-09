@@ -33,6 +33,9 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::warning::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in Settings > Secrets and variables > Actions, then re-run this workflow."
+          else
+            echo "Account ID length: ${#CLOUDFLARE_ACCOUNT_ID} (should be 32). Token length: ${#CLOUDFLARE_API_TOKEN}"
+            curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify | node -e "const j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}');console.log('Token check:', j.success ? 'valid ('+(j.result||{}).status+')' : JSON.stringify(j.errors))"
           fi
       - run: npm install --no-audit --no-fund
         if: steps.s.outputs.skip != 'true'
@@ -51,7 +54,7 @@ jobs:
       - name: Health check
         if: steps.s.outputs.skip != 'true'
         run: |
-          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
+          SUB=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
           echo "Friends server: https://lumen-friends.$SUB.workers.dev"
           sleep 5
           curl -sf "https://lumen-friends.$SUB.workers.dev/v1"
@@ -59,7 +62,7 @@ jobs:
         if: steps.s.outputs.skip != 'true'
         working-directory: .
         run: |
-          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
+          SUB=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
           echo "{\"friendsServer\":\"https://lumen-friends.$SUB.workers.dev\"}" > friends.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
