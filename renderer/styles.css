@@ -90,7 +90,7 @@ kbd { font: 11px/1 ui-monospace, "Cascadia Code", Consolas, monospace; padding: 
 .search-pill span { flex: 1; text-align: left; }
 .search-pill:hover { border-color: var(--line-2); color: var(--fg-2); }
 .search-pill .ico { width: 16px; height: 16px; }
-.sys { display: flex; gap: 16px; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.sys { display: flex; gap: 16px; white-space: nowrap; flex: none; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 .sys-item { display: flex; gap: 6px; }
 .sys-item b { color: var(--fg-2); font-weight: 600; }
 .profile { display: flex; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(var(--blur)); }
@@ -468,7 +468,7 @@ main { position: fixed; inset: 0; z-index: 1; }
 .modal .m-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* running pill + toast */
-.running-pill { position: fixed; z-index: 45; top: 11px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 16px; border-radius: 999px; background: rgba(16,28,20,.9); border: 1px solid rgba(74,222,128,.25); color: var(--ok); font-size: 12.5px; font-weight: 650; backdrop-filter: blur(var(--blur)); animation: drop 500ms var(--spring); -webkit-app-region: no-drag; cursor: pointer; }
+.running-pill { display: flex; flex: none; height: 32px; align-items: center; gap: 10px; padding: 7px 16px; border-radius: 999px; background: rgba(16,28,20,.9); border: 1px solid rgba(74,222,128,.25); color: var(--ok); font-size: 12.5px; font-weight: 650; backdrop-filter: blur(var(--blur)); animation: chipin 500ms var(--spring); cursor: pointer; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .running-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.6s infinite; }
 @keyframes drop { from { transform: translate(-50%, -30px); opacity: 0; } }
 .update-chip { animation-name: chipin; }
@@ -505,7 +505,7 @@ body.no-ambient #ambient, body.no-ambient #vignette { display: none; }
 body.low-end .card { content-visibility: auto; }
 
 /* update chip */
-.update-chip { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 700; animation: drop 500ms var(--spring); transition: transform 220ms var(--spring), filter var(--t); }
+.update-chip { display: flex; white-space: nowrap; flex: none; align-items: center; gap: 8px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 700; animation: drop 500ms var(--spring); transition: transform 220ms var(--spring), filter var(--t); }
 .update-chip:hover { transform: translateY(-1px); filter: brightness(1.06); }
 .update-chip:active { transform: scale(.95); }
 .update-chip .ico { width: 15px; height: 15px; }

@@ -24,6 +24,7 @@
     <div class="nav-btns nodrag"><button id="navBack" title="Back (Alt+←)" disabled><i data-icon="back"></i></button></div>
     <button class="search-pill nodrag" id="searchBtn"><i data-icon="search"></i><span>Search your games</span><kbd>Ctrl K</kbd></button>
     <div class="drag-space"></div>
+    <div class="running-pill nodrag" id="runningPill" hidden><span class="dot"></span><span id="runningText"></span></div>
     <button class="update-chip nodrag" id="updateChip" hidden><i data-icon="download"></i><span id="updateChipText">Update ready</span></button>
     <div class="sys nodrag" id="sys">
       <span class="sys-item" data-stat><em>CPU</em><b id="sysCpu">–</b></span>
@@ -156,6 +157,7 @@
           <h1>Downloads</h1>
           <button class="btn ghost" id="openSteamDl"><i data-icon="external"></i>Manage in Steam</button>
         </div>
+        <p class="muted" id="dlNote" hidden style="margin:-10px 0 20px;font-size:13px;line-height:1.5">Steam doesn't let other apps pause or resume its downloads directly. <b style="color:var(--fg-2)">Update &amp; play</b> makes Steam start the update straight away and launch the game when it's done. To update without playing, use <b style="color:var(--fg-2)">Manage in Steam</b>.</p>
         <div id="dlList"></div>
       </div></div>
     </section>
@@ -189,7 +191,6 @@
     <span class="d-chev"><i data-icon="chev"></i></span>
   </div>
 
-  <div class="running-pill" id="runningPill" hidden><span class="dot"></span><span id="runningText"></span></div>
 
   <div class="palette-backdrop" id="palette" hidden>
     <div class="palette">

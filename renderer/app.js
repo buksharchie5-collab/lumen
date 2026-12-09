@@ -309,10 +309,11 @@ function paintPlay(btn, g) {
   fill.style.width = '0';
   if (isRunning(g)) { btn.classList.add('running'); lbl.textContent = 'Running'; }
   else if (launching) { btn.classList.add('launching'); lbl.textContent = 'Starting…'; }
-  else if (d && d.state !== 'queued') {
+  else if (d && (d.state === 'queued' || d.state === 'paused')) { lbl.textContent = 'Update & play'; }
+  else if (d) {
     btn.classList.add('busy');
     const pct = Math.round(d.progress * 100);
-    lbl.textContent = d.state === 'paused' ? 'Paused' : `${stateLabel(d.state)} ${pct}%`;
+    lbl.textContent = `${stateLabel(d.state)} ${pct}%`;
     fill.style.width = `${pct}%`;
   } else if (!g.installed) { btn.classList.add('busy'); lbl.textContent = 'Not installed'; }
   else lbl.textContent = 'Play';
@@ -328,7 +329,8 @@ async function play(g) {
   if (!g) return;
   if (isRunning(g)) { toast(`${g.name} is already running`); return; }
   const d = S.dlMap[g.appid];
-  if (d && d.state !== 'queued') { setView('downloads'); return; }
+  const pending = d && (d.state === 'queued' || d.state === 'paused');
+  if (d && !pending) { setView('downloads'); return; }
   if (!g.installed && g.source !== 'custom') { toast(`${g.name} isn't installed`, true); return; }
   S.launching[g.id] = Date.now() + 40000;
   repaintPlays();
@@ -339,7 +341,7 @@ async function play(g) {
     toast(`Couldn't start ${g.name}${res && res.error ? `: ${res.error}` : ''}`, true);
     return;
   }
-  toast(`Starting ${g.name}…`);
+  toast(pending ? `Steam is updating ${g.name}. It'll start when the update's done.` : `Starting ${g.name}…`);
   if (g.source === 'epic' || (res && res.via === 'shell')) {
     setTimeout(() => { delete S.launching[g.id]; repaintPlays(); }, 6000);
   } else {
@@ -688,7 +690,7 @@ function setDownloads(list) {
 
 function paintDlBar() {
   const bar = $('#dlbar');
-  const list = S.downloads;
+  const list = S.downloads.filter((d) => d.state === 'downloading' || d.state === 'installing' || d.state === 'verifying');
   const flash = S.doneFlash && S.doneFlash.until > Date.now() ? S.doneFlash : null;
   bar.classList.remove('done', 'paused');
   $('#dlbarPlay').hidden = true;
@@ -706,7 +708,7 @@ function paintDlBar() {
     if (th.dataset.id !== flash.id) { th.dataset.id = flash.id; th.innerHTML = ''; if (g) { const t = thumb(g); th.append(...t.childNodes); } }
     return;
   }
-  const first = list.find((d) => d.state === 'downloading' || d.state === 'installing' || d.state === 'verifying') || list[0];
+  const first = list[0];
   const g = gameByAppid(first.appid);
   if (first.state === 'paused' || first.state === 'queued') bar.classList.add('paused');
   $('#dlbarTitle').textContent = `${stateLabel(first.state)} ${first.name}`;
@@ -718,7 +720,8 @@ function paintDlBar() {
   if (first.state === 'downloading' && first.total) nums.push(`${fmtBytes(first.done)} / ${fmtBytes(first.total)}`);
   $('#dlbarNums').textContent = nums.join(' · ');
   $('#dlbarFill').style.width = `${pct}%`;
-  $('#dlbarMore').textContent = list.length > 1 ? `+${list.length - 1} more` : '';
+  const waiting = S.downloads.length - list.length;
+  $('#dlbarMore').textContent = [list.length > 1 ? `+${list.length - 1} more` : '', waiting ? `${waiting} waiting` : ''].filter(Boolean).join(' · ');
   if (th.dataset.id !== first.appid) {
     th.dataset.id = first.appid;
     th.innerHTML = '';
@@ -728,12 +731,14 @@ function paintDlBar() {
 
 function renderDownloads() {
   const wrap = $('#dlList');
+  const note = $('#dlNote');
+  if (note) note.hidden = !S.downloads.some((d) => d.state === 'queued' || d.state === 'paused');
   if (!S.downloads.length) {
     wrap.innerHTML = `<div class="dl-empty"><div class="ok">${icon('check', 28)}</div><h3>Everything's up to date</h3><p>Steam downloads and updates show up here while they run.</p></div>`;
     return;
   }
   // update in place when the same items are showing, so progress bars animate smoothly
-  const ids = S.downloads.map((d) => d.appid).join(',');
+  const ids = S.downloads.map((d) => `${d.appid}:${d.state === 'queued' || d.state === 'paused' ? 'w' : 'a'}`).join(',');
   if (wrap.dataset.ids !== ids) {
     wrap.dataset.ids = ids;
     wrap.innerHTML = '';
@@ -744,7 +749,8 @@ function renderDownloads() {
       el.style.animationDelay = `${i * 50}ms`;
       el.dataset.appid = d.appid;
       el.appendChild(g ? thumb(g) : document.createElement('div'));
-      el.insertAdjacentHTML('beforeend', `<div><div class="name">${esc(d.name)}</div><div class="state"></div><div class="pbar"><i style="width:0"></i></div><div class="nums"></div></div><div class="actions">${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View</button>` : ''}</div>`);
+      const pending = d.state === 'queued' || d.state === 'paused';
+      el.insertAdjacentHTML('beforeend', `<div><div class="name">${esc(d.name)}</div><div class="state"></div><div class="pbar"><i style="width:0"></i></div><div class="nums"></div></div><div class="actions">${pending && g && g.installed ? `<button class="btn" data-play="${esc(g.id)}">${icon('download')}Update &amp; play</button>` : ''}${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View</button>` : ''}</div>`);
       wrap.appendChild(el);
     });
     wrap.dataset.ids = ids;
@@ -1030,7 +1036,8 @@ function showCtx(x, y, g) {
   const steam = g.source === 'steam', custom = g.source === 'custom';
   const hasArt = !!(S.settings.customArt || {})[g.id];
   const items = [
-    ['play', 'Play', 'play', 'primary', !g.installed && !custom],
+    ['play', S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) ? 'Update & play' : 'Play', 'play', 'primary', !g.installed && !custom],
+    S.dlMap[g.appid] ? ['downloads', 'Open Steam downloads', 'download'] : null,
     ['open', 'View game', 'info'],
     ['fav', isFav(g) ? 'Remove from Favourites' : 'Add to Favourites', 'star'],
     '-',
@@ -1071,6 +1078,7 @@ async function gameAction(act, g) {
     case 'props': return api.openProperties(g.id);
     case 'validate': toast('Steam will check the files'); return api.validate(g.id);
     case 'uninstall': return api.uninstall(g.id);
+    case 'downloads': return api.openSteamDownloads();
     case 'hide':
       await saveSetting({ hidden: [...(S.settings.hidden || []), g.id] });
       toast(`${g.name} hidden. Unhide it in Settings → Library.`);

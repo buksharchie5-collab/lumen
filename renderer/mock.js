@@ -30,6 +30,7 @@ if (!window.lumen) {
   let dlp = 0.41;
   const dls = () => [
     { appid: '2358720', name: 'Black Myth: Wukong', state: 'downloading', total: 1.3e11, done: 1.3e11 * dlp, progress: dlp, speed: 3.1e7, eta: Math.round((1.3e11 * (1 - dlp)) / 3.1e7), newInstall: true },
+    { appid: '3527290', name: 'PEAK', state: 'paused', total: 4e8, done: 1e8, progress: 0.25, speed: 0, eta: null, newInstall: false },
     { appid: '730', name: 'Counter-Strike 2', state: 'queued', total: 9e8, done: 0, progress: 0, speed: 0, eta: null, newInstall: false },
   ];
   const listeners = {};

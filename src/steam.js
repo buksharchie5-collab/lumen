@@ -9,7 +9,7 @@ const { parseVDF, get } = require('./vdf');
 const STEAMID64_BASE = 76561197960265728n;
 // Things that live in steamapps but aren't games
 const SKIP_IDS = new Set(['228980', '1070560', '1391110', '1628350', '1493710', '250820', '1826330', '1161040', '2180100']);
-const SKIP_NAME = /redistributable|steam linux runtime|proton|steamvr|steamworks common|dedicated server|soundtrack|\bsdk\b|wallpaper engine/i;
+const SKIP_NAME = /redistributable|steam linux runtime|proton|steamvr|steamworks common|dedicated server|soundtrack|\bsdk\b/i;
 
 // Steam AppState flags
 const F = {
@@ -20,6 +20,10 @@ const F = {
 const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
 const exists = (p) => { try { fs.accessSync(p); return true; } catch { return false; } };
 const fileUrl = (p) => pathToFileURL(p).href;
+// Steam clears the "fully installed" flag while an update is queued or paused,
+// even though the game is still on disk and playable. Check the folder too.
+const hasFiles = (dir) => { try { return fs.readdirSync(dir).length > 0; } catch { return false; } };
+const isInstalled = (m, dir) => (m.flags & F.FullyInstalled) === F.FullyInstalled || (m.sizeBytes > 0 && !!m.installdir && hasFiles(path.join(dir, 'common', m.installdir)));
 
 function findSteamPath(override) {
   if (override && exists(override)) return override;
@@ -211,7 +215,7 @@ function scan(settings = {}, remoteArt = {}) {
       lastPlayed: Math.max(m.lastPlayed, t.lastPlayed || 0) * 1000,
       lastUpdated: m.lastUpdated * 1000,
       playtimeMin: t.playtime || 0,
-      installed: (m.flags & F.FullyInstalled) === F.FullyInstalled,
+      installed: isInstalled(m, dir),
       download: downloadState(m),
       art: artFor(steamPath, m.appid, remoteArt[m.appid]),
     });
@@ -222,7 +226,7 @@ function scan(settings = {}, remoteArt = {}) {
 // Lightweight read of just the download-related fields, used by the download watcher
 function downloads(libraries) {
   const out = [];
-  for (const { m } of manifests(libraries)) {
+  for (const { dir, m } of manifests(libraries)) {
     if (skip(m)) continue;
     const state = downloadState(m);
     if (!state) continue;
@@ -234,7 +238,7 @@ function downloads(libraries) {
       downloaded: m.downloaded,
       toStage: m.toStage,
       staged: m.staged,
-      installed: (m.flags & F.FullyInstalled) === F.FullyInstalled,
+      installed: isInstalled(m, dir),
     });
   }
   return out;
@@ -277,4 +281,7 @@ function launch(steamPath, appid, openExternal) {
   return 'protocol';
 }
 
-module.exports = { scan, downloads, screenshots, findSteamPath, launch, getLibraries };
+// Open Steam's download queue
+function openDownloads(openExternal) { openExternal('steam://open/downloads'); }
+
+module.exports = { openDownloads, scan, downloads, screenshots, findSteamPath, launch, getLibraries };
