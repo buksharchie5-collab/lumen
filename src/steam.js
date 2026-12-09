@@ -209,7 +209,8 @@ function scan(settings = {}, remoteArt = {}) {
       source: 'steam',
       appid: m.appid,
       name: m.name,
-      installDir: path.join(dir, 'common', m.installdir),
+      // no folder name = unknown location; never fall back to the shared "common" folder
+      installDir: m.installdir ? path.join(dir, 'common', m.installdir) : null,
       library: lib,
       sizeBytes: m.sizeBytes,
       lastPlayed: Math.max(m.lastPlayed, t.lastPlayed || 0) * 1000,

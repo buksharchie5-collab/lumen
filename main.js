@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, globalShortcut, nativeImage, dialog, Notification, clipboard, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, globalShortcut, nativeImage, dialog, Notification, clipboard, net, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -16,6 +16,9 @@ const Updater = require('./src/updater');
 const Social = require('./src/social');
 const killer = require('./src/killer');
 const SteamControl = require('./src/steamctl');
+const Boost = require('./src/boost');
+const steamFriends = require('./src/steamfriends');
+const { FpsMonitor, requestPermission: requestFpsPermission, presentMonPath } = require('./src/fps');
 
 let settings = store.loadSettings();
 if (settings.lowEnd && settings.disableGpu) app.disableHardwareAcceleration();
@@ -35,6 +38,11 @@ let updater = null;
 let social = null;
 let steamctl = null;
 let reminderTimer = null;
+let boost = null;
+let fps = null;
+let overlay = null;
+let overlayHidden = false; // toggled with the hotkey while playing
+let playingGame = null;
 let quitting = false;
 let library = null;
 let steamInfo = { found: false, path: null, libraries: [] };
@@ -140,6 +148,20 @@ function registerHotkey() {
   globalShortcut.unregisterAll();
   if (settings.hotkey) {
     try { globalShortcut.register(settings.hotkey, toggleWindow); } catch { /* invalid accelerator */ }
+  }
+  if (settings.fpsHotkey) {
+    try {
+      globalShortcut.register(settings.fpsHotkey, () => {
+        if (!playingGame) return;
+        if (overlay && overlay.isVisible()) { overlayHidden = true; hideOverlay(); }
+        else {
+          overlayHidden = false;
+          if (!settings.fpsCounter) { settings.fpsCounter = true; store.saveSettings(settings); }
+          if (fps && fps.status !== 'running') fps.start({ dir: playingGame.dir });
+          showOverlay({ hint: fpsHint(fps && fps.status) });
+        }
+      });
+    } catch { /* invalid accelerator */ }
   }
 }
 
@@ -388,6 +410,67 @@ async function onGameStarted(appid) {
   return true;
 }
 
+/* ---------------- FPS overlay ---------------- */
+function overlayConfig(extra = {}) {
+  return { corner: settings.fpsCorner || 'top-left', size: settings.fpsSize || 'm', detail: settings.fpsDetail !== false, backdrop: !!settings.fpsBackdrop, ...extra };
+}
+function placeOverlay() {
+  if (!overlay) return;
+  const area = screen.getPrimaryDisplay().bounds;
+  const w = 230, h = 70, m = 14;
+  const c = settings.fpsCorner || 'top-left';
+  const x = c.includes('right') ? area.x + area.width - w - m : area.x + m;
+  const y = c.includes('bottom') ? area.y + area.height - h - m : area.y + m;
+  overlay.setBounds({ x, y, width: w, height: h });
+}
+function ensureOverlay() {
+  if (overlay && !overlay.isDestroyed()) return overlay;
+  overlay = new BrowserWindow({
+    width: 230, height: 70, frame: false, transparent: true, resizable: false, movable: false,
+    focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, title: 'Lumen FPS',
+    webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlay.loadFile(path.join(__dirname, 'renderer', 'overlay.html'));
+  overlay.webContents.once('did-finish-load', () => overlay.webContents.send('overlay:config', overlayConfig()));
+  placeOverlay();
+  return overlay;
+}
+function showOverlay(extra) {
+  const o = ensureOverlay();
+  placeOverlay();
+  const send2 = () => o.webContents.send('overlay:config', overlayConfig(extra));
+  if (o.webContents.isLoading()) o.webContents.once('did-finish-load', send2); else send2();
+  if (!o.isVisible()) o.showInactive(); // never steal focus from the game
+}
+function hideOverlay() { if (overlay && !overlay.isDestroyed()) overlay.hide(); }
+function fpsHint(status) {
+  if (status === 'needs-permission') return 'FPS counter needs a one-time permission. Open Lumen → Settings → Performance.';
+  if (status === 'missing') return 'FPS reader not installed in this build.';
+  return null;
+}
+
+async function onPlayStart(appid) {
+  const g = library && library.games.find((x) => x.appid === appid);
+  if (!g) return;
+  const dir = g.source === 'custom' ? path.dirname(g.exe) : g.installDir;
+  playingGame = { ...g, dir };
+  if (boost) boost.start({ appid, name: g.name, installDir: dir });
+  if (settings.fpsCounter && fps && fps.status !== 'unsupported') {
+    overlayHidden = false;
+    fps.start({ dir });
+    setTimeout(() => { if (playingGame && playingGame.appid === appid && !overlayHidden) showOverlay({ hint: fpsHint(fps.status) }); }, 2500);
+  }
+}
+function onPlayStop() {
+  playingGame = null;
+  if (fps) fps.stop();
+  hideOverlay();
+  if (boost) boost.stop();
+}
+
 /* ---------------- ending a game ---------------- */
 const COMMON_DIRS = () => [os.homedir(), path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'Documents'), 'C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', '/usr/bin', '/usr/local/bin', '/opt', '/']
   .map((d) => path.resolve(d).toLowerCase());
@@ -433,6 +516,65 @@ ipcMain.handle('game:stop', (_e, id) => stopGame(findGame(id)));
 ipcMain.handle('game:update', (_e, id) => updateGame(findGame(id)));
 ipcMain.handle('game:updating', () => [...updateOnly.keys()]);
 ipcMain.handle('disk:get', () => diskSpace());
+/* ---------- Steam friends ---------- */
+let sfCache = { t: 0, data: null };
+ipcMain.handle('steamfriends:get', async (_e, force) => {
+  const user = library && library.user;
+  if (!steamInfo.path || !user || !user.accountId) return { ok: false, error: 'Sign in to Steam on this PC first' };
+  if (!force && sfCache.data && Date.now() - sfCache.t < 30000) return sfCache.data;
+  const myId64 = steamFriends.toId64(user.accountId);
+  let friends = steamFriends.localFriends(steamInfo.path, user.accountId);
+  const key = (settings.steamApiKey || '').trim();
+  let live = false;
+  let error = null;
+  if (key) {
+    try {
+      // the official list is the most accurate when the key works
+      const ids = await steamFriends.friendIdsFromApi(key, myId64).catch(() => null);
+      if (ids && ids.length) {
+        const known = new Map(friends.map((f) => [f.id64, f]));
+        friends = ids.map((id) => known.get(id) || { id64: id, code: steamFriends.toCode(id), name: 'Steam user', avatar: null });
+      }
+      const sum = await steamFriends.summaries(key, friends.map((f) => f.id64));
+      friends = friends.map((f) => (sum[f.id64] ? { ...f, ...sum[f.id64], avatar: f.avatar && f.avatar.startsWith('file:') ? f.avatar : sum[f.id64].avatar || f.avatar } : f));
+      live = true;
+    } catch (e) { error = e.message; }
+  }
+  const data = { ok: true, myCode: user.accountId, myId64, myName: user.name, friends, live, hasKey: !!key, error };
+  sfCache = { t: Date.now(), data };
+  return data;
+});
+ipcMain.handle('steamfriends:add', async (_e, text) => {
+  try {
+    const r = await steamFriends.resolveInput(text, (settings.steamApiKey || '').trim());
+    if (r.url) shell.openExternal(r.url);
+    else shell.openExternal(`steam://friends/add/${r.id64}`);
+    sfCache.t = 0;
+    return { ok: true, id64: r.id64 || null };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('steamfriends:open', (_e, action, id64) => {
+  if (!/^7656119\d{10}$/.test(String(id64))) return false;
+  const urls = { message: `steam://friends/message/${id64}`, profile: `steam://url/SteamIDPage/${id64}`, friends: 'steam://open/friends' };
+  if (urls[action]) shell.openExternal(urls[action]);
+  return true;
+});
+
+ipcMain.handle('boost:get', () => (boost ? boost.view() : { enabled: false, active: null }));
+ipcMain.handle('fps:status', () => ({ status: fps ? fps.status : 'unsupported', bundled: !!presentMonPath(), platform: process.platform }));
+ipcMain.handle('fps:permission', async () => {
+  const r = await requestFpsPermission();
+  if (r.ok) notify('Almost done', 'Sign out of Windows and back in once. After that the FPS counter works in every game.');
+  return r;
+});
+ipcMain.handle('fps:preview', () => {
+  const o = ensureOverlay();
+  showOverlay();
+  const sample = { fps: 144, low1: 118, gpu: { usage: 87, temp: 64 } };
+  const tick = setInterval(() => { if (!o.isDestroyed()) o.webContents.send('fps', { ...sample, fps: 138 + Math.round(Math.random() * 10) }); }, 500);
+  setTimeout(() => { clearInterval(tick); if (!playingGame) hideOverlay(); }, 5000);
+  return true;
+});
 ipcMain.handle('steamctl:status', async () => (steamctl ? steamctl.status() : { state: 'nosteam' }));
 ipcMain.handle('steamctl:enable', async (_e, on) => {
   try { steamctl.setEnabled(!!on); return { ok: true, status: await steamctl.status() }; } catch (e) { return { ok: false, error: e.message }; }
@@ -594,6 +736,13 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   if (patch.lowEnd !== undefined && dl) dl.start(settings.lowEnd ? 5000 : 2000);
   const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd) || (before.frameRate || 'vsync') !== (settings.frameRate || 'vsync');
   if (patch.lowEnd !== undefined && tracker) tracker.scanEvery = settings.lowEnd ? 30000 : 10000;
+  if (['fpsCorner', 'fpsSize', 'fpsDetail', 'fpsBackdrop'].some((k) => patch[k] !== undefined) && overlay && !overlay.isDestroyed()) { placeOverlay(); overlay.webContents.send('overlay:config', overlayConfig()); }
+  if (patch.fpsCounter === false) { if (fps) fps.stop(); hideOverlay(); }
+  if (patch.fpsCounter === true && playingGame && fps) { fps.start({ dir: playingGame.dir }); showOverlay({ hint: fpsHint(fps.status) }); }
+  if (patch.fpsHotkey !== undefined) registerHotkey();
+  if (patch.boost === false && boost) boost.stop();
+  if (patch.boost === true && boost && playingGame) boost.start({ appid: playingGame.appid, name: playingGame.name, installDir: playingGame.dir });
+  if (patch.boost !== undefined && boost) send('boost:changed', boost.view());
   const needsRescan = ['steamPath', 'includeEpic', 'onlineArt'].some((k) => patch[k] !== undefined);
   if (patch.onlineArt) fetchOnlineArt();
   if (social && (patch.appearOffline !== undefined || patch.sharePlaying !== undefined || patch.friendsServer !== undefined)) social.start();
@@ -662,6 +811,14 @@ app.whenReady().then(async () => {
   tracker = new Tracker();
   dl = new Downloads();
   steamctl = new SteamControl(() => steamInfo.path);
+  boost = new Boost({ getSettings: () => settings, steamctl, onChange: (v) => send('boost:changed', v) });
+  boost.recover();
+  fps = new FpsMonitor();
+  fps.on('sample', (d) => { if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.webContents.send('fps', d); });
+  fps.on('status', ({ status }) => {
+    send('fps:changed', { status });
+    if (playingGame && overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.webContents.send('overlay:config', overlayConfig({ hint: fpsHint(status) }));
+  });
   tracker.ignore = () => new Set((settings.backgroundApps || []).map(String));
   tracker.games = () => (library ? library.games : [])
     .filter((g) => g.installed && g.installDir && (g.source === 'steam' || g.source === 'epic') && !tracker.ignore().has(g.appid))
@@ -700,12 +857,14 @@ app.whenReady().then(async () => {
     if (updateOnly.has(d.appid)) { onGameStarted(d.appid); return; } // don't announce a game we're about to close
     send('game:running', d); social.poke(); refreshTrayMenu();
     startReminder(d.appid);
+    onPlayStart(d.appid);
   });
   tracker.on('stopped', (d) => {
     send('game:stopped', d);
     social.poke();
     refreshTrayMenu();
     clearInterval(reminderTimer);
+    onPlayStop();
     // Steam updates playtime after a session; refresh shortly after
     setTimeout(rescanAndSend, 4000);
   });
@@ -742,6 +901,6 @@ app.whenReady().then(async () => {
   updater.start(settings.autoUpdate);
 });
 
-app.on('before-quit', () => { quitting = true; if (tracker) tracker.stop(); if (dl) dl.stop(); });
+app.on('before-quit', () => { quitting = true; if (tracker) tracker.stop(); if (dl) dl.stop(); if (boost) boost.stop(); if (fps) fps.stop(); });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

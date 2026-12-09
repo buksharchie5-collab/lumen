@@ -66,17 +66,27 @@ async function runningIn(games) {
   const self = new Set([process.pid, process.ppid]);
   const out = [];
   for (const g of games) {
-    if (!g.dir) continue;
+    if (!g.dir || g.dir.length < 4) continue;
     const want = norm(g.dir);
     const hit = procs.some((p) => {
       if (self.has(p.pid) || PROTECTED.test(p.exe)) return false;
       const exe = IS_WIN ? p.exe.toLowerCase() : p.exe;
-      const cmd = IS_WIN ? '' : p.cmd;
-      return (exe && norm(exe).startsWith(want)) || (cmd && cmd.includes(want.slice(0, -1)));
+      return (exe && norm(exe).startsWith(want)) || (!IS_WIN && cmdHasDir(p, want));
     });
     if (hit) out.push(g);
   }
   return out;
+}
+
+// Linux: Proton/Wine games show up as wine or Steam's "reaper", with the game's path
+// as an argument. Match whole arguments (not text inside a shell command).
+const SHELL = /(^|\/)(bash|sh|dash|zsh|fish|python3?|node)$/;
+function cmdHasDir(p, want) {
+  if (!p.cmd) return false;
+  if (SHELL.test(p.exe || '') && / -c /.test(p.cmd)) return false;
+  const dir = want.slice(0, -1);
+  const winDir = ('Z:' + dir).replace(/\//g, '\\').toLowerCase();
+  return p.cmd.split(/\s+/).some((tok) => tok === dir || tok.startsWith(want) || tok.toLowerCase().startsWith(winDir));
 }
 
 const norm = (p) => {
@@ -102,7 +112,7 @@ async function findGameProcesses({ dir, exe: exactExe, extraPids = [] }) {
     const cmd = IS_WIN ? p.cmd.toLowerCase() : p.cmd;
     // Native games: the .exe lives in the game folder. Proton/Wine games on Linux:
     // the binary is wine, but the command line points into the game folder.
-    return (exe && norm(exe).startsWith(want)) || (!IS_WIN && cmd.includes(want.slice(0, -1)));
+    return (exe && norm(exe).startsWith(want)) || (!IS_WIN && cmdHasDir(p, want));
   });
   // Anything the game started (helpers, Proton/Wine children) goes too
   const byParent = new Map();
@@ -141,6 +151,7 @@ async function signal(pids, force) {
 
 // Returns { ok, closed, forced, error }
 async function endGame({ dir, exe, extraPids = [], graceMs = 6000 }) {
+  if (!dir && !exe && !extraPids.length) return { ok: false, error: "Lumen doesn't know where this game is installed, so it can't close it safely." };
   const procs = await findGameProcesses({ dir, exe, extraPids });
   if (!procs.length) return { ok: false, error: "Couldn't find the game's process. Close it from inside the game, or with Task Manager." };
   const pids = procs.map((p) => p.pid);

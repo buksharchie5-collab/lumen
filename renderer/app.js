@@ -25,6 +25,8 @@ const S = {
   update: { state: 'idle' },
   info: { platform: 'win32', flatpak: false },
   social: null,
+  boost: { enabled: false, active: null },
+  fps: { status: 'idle' },
   updating: new Set(),
 };
 
@@ -934,6 +936,28 @@ async function renderSettings() {
       row('Frame rate', 'V-Sync matches your monitor\'s refresh rate (smooth, no tearing, least power). Unlimited renders as fast as possible. Needs a restart.', seg('frameRate', [['vsync', 'V-Sync'], ['unlimited', 'Unlimited']], S.settings.frameRate || 'vsync')),
       row('System stats refresh', 'How often CPU and RAM update in the top bar.', seg('statsInterval', [[1000, '1s'], [2000, '2s'], [5000, '5s'], [0, 'Off']], le ? 5000 : s.statsInterval), { locked: le }),
     ]);
+    const bst = S.boost || {};
+    html += group('Game boost', [
+      row('Boost games', 'Gets things out of your game\'s way while it runs, then puts them back when you stop. It won\'t add FPS on its own on a fast PC, but it cuts stutter and helps laptops and weaker PCs most.', sw(s.boost), { key: 'boost' }),
+      row('High performance power plan', 'Stops Windows lowering your CPU speed to save power while you play.', sw(s.boostPower !== false), { key: 'boostPower', locked: !s.boost }),
+      ...(S.info.platform === 'win32' ? [row('High priority for the game', 'Windows gives the game CPU time before background apps. Some anti-cheat games don\'t allow this.', sw(s.boostPriority !== false), { key: 'boostPriority', locked: !s.boost })] : []),
+      row('Pause Steam downloads while playing', 'Frees your internet and disk. Needs Steam control (Settings → Library).', sw(s.boostDownloads !== false), { key: 'boostDownloads', locked: !s.boost }),
+      ...(bst.active ? [row(`Boosting ${esc(bst.active.name)} now`, bst.active.steps.map((x) => `${x.ok ? '✓' : '✗'} ${esc(x.text)}`).join('<br/>'), '')] : []),
+    ]);
+    const fst = S.fps || {};
+    const fpsOk = fst.platform === 'win32' || S.info.platform === 'win32';
+    const fpsNote = !fpsOk ? 'Not available on Linux yet. MangoHud does this well on Linux.'
+      : fst.status === 'missing' ? 'The FPS reader isn\'t in this build. It comes with the next update.'
+      : fst.status === 'needs-permission' ? '<span style="color:var(--warn)">Windows needs to give Lumen permission once.</span>'
+      : 'A small counter in the corner of your screen while you play. Toggle it any time with Ctrl+Shift+F. It reads frame timings from Windows, so nothing touches the game (safe with anti-cheat).';
+    html += group('FPS counter', [
+      row('Show FPS counter', fpsNote, `${fst.status === 'needs-permission' ? '<button class="btn" id="btnFpsPerm">Give permission</button>' : ''}${sw(s.fpsCounter && fpsOk)}`, { key: 'fpsCounter', locked: !fpsOk }),
+      row('Position', 'Which corner of your screen.', seg('fpsCorner', [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']], s.fpsCorner || 'top-left'), { locked: !s.fpsCounter || !fpsOk }),
+      row('Size', '', seg('fpsSize', [['s', 'Small'], ['m', 'Normal']], s.fpsSize || 'm'), { locked: !s.fpsCounter || !fpsOk }),
+      row('Show 1% lows and GPU', '1% lows show stutter. GPU usage and temperature need an NVIDIA card.', sw(s.fpsDetail !== false), { key: 'fpsDetail', locked: !s.fpsCounter || !fpsOk }),
+      row('Dark backdrop', 'Easier to read over bright games.', sw(s.fpsBackdrop), { key: 'fpsBackdrop', locked: !s.fpsCounter || !fpsOk }),
+      row('Preview', 'Shows the counter for 5 seconds so you can check where it sits.', '<button class="btn ghost" id="btnFpsPreview">Show preview</button>', { locked: !s.fpsCounter || !fpsOk }),
+    ]);
     html += group('Advanced', [
       row('Disable GPU acceleration', 'Draws Lumen on the CPU. Only helps with very old or broken graphics drivers. Needs a restart.', sw(s.disableGpu), { key: 'disableGpu' }),
       row('Restart Lumen', 'Applies changes that need a restart.', '<button class="btn ghost" id="btnRestart">Restart</button>'),
@@ -972,6 +996,7 @@ async function renderSettings() {
     const hidden = (s.hidden || []).map(gameById).filter(Boolean);
     html += group('Display', [
       row('Find missing artwork online', 'Looks up covers for games Steam hasn\'t cached, and searches Steam\'s store for games you add, so most get a cover automatically.', sw(s.onlineArt), { key: 'onlineArt' }),
+      row('Steam Web API key (optional)', 'Shows which Steam friends are online and what they\'re playing. Free at steamcommunity.com/dev/apikey; any domain name works. Keep it private.', `<div class="field wide-f" style="width:260px"><input id="steamKeyInput" type="password" placeholder="Paste API key" value="${esc(s.steamApiKey || '')}" spellcheck="false"/></div><button class="btn ghost" id="btnSaveSteamKey">Save</button>`),
       row('SteamGridDB key (optional)', 'For games that aren\'t on Steam (Minecraft, Valorant…). Free key: steamgriddb.com → Preferences → API.', `<div class="field wide-f" style="width:260px"><input id="sgdbInput" type="password" placeholder="Paste API key" value="${esc(s.sgdbKey || '')}" spellcheck="false"/></div><button class="btn ghost" id="btnSaveSgdb">Save</button>`, { locked: !s.onlineArt }),
       row('Hide uninstalled games', 'Only show games that are installed (downloads still show).', sw(s.hideUninstalled), { key: 'hideUninstalled' }),
       row('Hidden games', hidden.length ? hidden.map((g) => esc(g.name)).join(', ') : 'Nothing hidden. Right-click any game → Hide.', hidden.length ? '<button class="btn ghost" id="btnUnhide">Unhide all</button>' : ''),
@@ -1025,6 +1050,8 @@ function bindSettings() {
       const k = keyEl.dataset.key;
       await saveSetting({ [k]: !S.settings[k] });
       if (k === 'lowEnd') toast(S.settings.lowEnd ? 'Low-end mode on' : 'Low-end mode off');
+      if (k === 'boost') { S.boost = await api.boostGet(); paintBoost(); }
+      if (k === 'fpsCounter' && S.settings.fpsCounter) toast('FPS counter on. Ctrl+Shift+F hides it while you play.');
       if (['hideUninstalled', 'lowEnd', 'lowResArt'].includes(k)) { S.featureId = null; renderHome(); }
       return renderSettings();
     }
@@ -1050,6 +1077,11 @@ function bindSettings() {
     if (rem) { S.lib = await api.removeCustom(rem.dataset.cremove); S.settings = await api.getSettings(); refreshAll(); renderSettings(); toast('Removed from Lumen'); return; }
     const id = t.closest('button') && t.closest('button').id;
     if (id === 'btnRestart') api.restart();
+    if (id === 'btnFpsPreview') { api.fpsPreview(); toast('Look at the corner of your screen'); }
+    if (id === 'btnFpsPerm') {
+      const r = await api.fpsPermission();
+      toast(r.ok ? 'Done. Sign out of Windows and back in once, then the counter works.' : (r.error || 'Cancelled'), !r.ok);
+    }
     if (id === 'btnRestartSteam') { toast('Restarting Steam…'); await api.restartSteam(); setTimeout(async () => { S.steamctl = await api.steamctlStatus(); renderSettings(); }, 12000); }
     if (id === 'btnUpdCheck') { S.update = { ...S.update, state: 'checking' }; paintUpdate(); renderSettings(); S.update = (await api.checkUpdate()) || S.update; paintUpdate(); renderSettings(); }
     if (id === 'btnUpdDownload') api.downloadUpdate();
@@ -1062,6 +1094,7 @@ function bindSettings() {
       const r = await api.social.remove_profile();
       S.social = r.view || (await api.social.get()); paintFriendsBadge(); toast('Friends profile deleted'); return renderSettings();
     }
+    if (id === 'btnSaveSteamKey') { await saveSetting({ steamApiKey: $('#steamKeyInput').value.trim() }); toast($('#steamKeyInput').value.trim() ? 'Saved. Steam friends now show who\'s online.' : 'Key removed'); return renderSettings(); }
     if (id === 'btnSaveSgdb') { await saveSetting({ sgdbKey: $('#sgdbInput').value.trim() }); toast($('#sgdbInput').value.trim() ? 'Key saved. Looking for missing covers…' : 'Key removed'); renderSettings(); }
     if (id === 'btnUnhide') { await saveSetting({ hidden: [] }); renderHome(); renderSettings(); }
     if (id === 'btnData') api.openDataFolder();
@@ -1141,7 +1174,11 @@ function myStatus() {
 
 async function renderFriends() {
   const v = S.social || (S.social = await api.social.get());
-  const page = $('#friendsPage');
+  const root = $('#friendsPage');
+  const tab = S.frTab || 'lumen';
+  root.innerHTML = `<div class="fr-switch" role="tablist"><button data-frtab="lumen" class="${tab === 'lumen' ? 'active' : ''}">Lumen friends</button><button data-frtab="steam" class="${tab === 'steam' ? 'active' : ''}">Steam friends</button></div><div id="frBody"></div>`;
+  const page = $('#frBody');
+  if (tab === 'steam') return renderSteamFriends(page);
   paintFriendsBadge();
   if (!v.available) {
     page.innerHTML = `<div class="fr-hero"><h2>Friends</h2><p>Friends aren't switched on yet. As soon as the friends server is set up, this tab turns on by itself. No update needed.</p></div>`;
@@ -1253,6 +1290,42 @@ async function renderFriends() {
   fillPlayerCard(user && user.avatar);
 }
 
+const SF_STATE = { 0: 'Offline', 1: 'Online', 2: 'Busy', 3: 'Away', 4: 'Snooze', 5: 'Online', 6: 'Looking to play' };
+async function renderSteamFriends(page, force) {
+  page.innerHTML = '<div class="empty-note">Loading your Steam friends…</div>';
+  const d = await api.steamFriends(!!force);
+  if (S.frTab !== 'steam' || !page.isConnected) return;
+  if (!d.ok) { page.innerHTML = `<div class="empty-note">${esc(d.error)}</div>`; return; }
+  const sorted = [...d.friends];
+  const playing = sorted.filter((f) => f.game);
+  const online = sorted.filter((f) => !f.game && f.state > 0);
+  const offline = sorted.filter((f) => !f.game && !(f.state > 0));
+  const row = (f) => {
+    const owned = f.game && f.game.appid && gameByAppid(f.game.appid);
+    const status = !d.live ? `Friend code ${f.code}` : f.game ? `Playing ${f.game.name}` : f.state > 0 ? SF_STATE[f.state] || 'Online' : f.lastSeen ? `Last online ${fmtAgo(f.lastSeen).toLowerCase()}` : 'Offline';
+    const cls = f.game ? 'playing' : f.state > 0 ? 'online' : '';
+    return `<div class="friend ${d.live && !f.game && !(f.state > 0) ? 'offline' : ''}">
+      <div class="sf-av">${f.avatar ? `<img src="${esc(f.avatar)}" alt="" loading="lazy" onerror="this.remove()"/>` : ''}<span>${esc(f.name.slice(0, 1).toUpperCase())}</span>${d.live ? `<i class="st ${cls}"></i>` : ''}</div>
+      <div class="grow"><div class="fn">${esc(f.name)}</div><div class="fs ${d.live ? cls : ''}">${esc(status)}</div></div>
+      <div class="acts">${owned && owned.installed && !isRunning(owned) ? `<button class="btn sm" data-play="${esc(owned.id)}">${icon('play')}Play too</button>` : ''}
+        <button class="btn ghost sm" data-sf="message" data-id="${f.id64}">Message</button>
+        <button class="btn ghost sm icon-only" data-sf="profile" data-id="${f.id64}" title="Steam profile">${icon('external')}</button></div>
+    </div>`;
+  };
+  const groupHTML = (title, arr) => (arr.length ? `<div class="fr-group"><h4>${title} <span>${arr.length}</span></h4>${arr.map(row).join('')}</div>` : '');
+  page.innerHTML = `<div class="sf-head">
+      <div>
+        <h2>Steam friends</h2>
+        <p>Add someone with their Steam friend code, the number under Friends → Add a friend in Steam. Steam sends the request, the same as doing it in Steam.</p>
+      </div>
+      <div class="sf-mine"><span>Your friend code</span><button class="code-btn" id="sfCopy" title="Copy">${esc(d.myCode)} ${icon('copy')}</button></div>
+    </div>
+    <div class="add-bar"><div class="field">${icon('userplus')}<input id="sfAdd" placeholder="Steam friend code or profile link" spellcheck="false"/></div><button class="btn" id="sfAddBtn">Add on Steam</button><button class="btn ghost" id="sfRefresh">${icon('refresh')}Refresh</button></div>
+    ${!d.hasKey ? `<div class="ctl-banner">${icon('info')}<div class="grow"><b>See who's online and what they're playing</b><small>Steam only shares that through its official API. Get a free key at steamcommunity.com/dev/apikey (any domain name works), then paste it in Settings → Library.</small></div><button class="btn ghost" data-goto="settings" data-settab="library">Add key</button></div>` : ''}
+    ${d.error ? `<div class="empty-note" style="text-align:left;padding:0 0 12px">⚠ ${esc(d.error)}</div>` : ''}
+    ${sorted.length ? (d.live ? groupHTML('Playing now', playing) + groupHTML('Online', online) + groupHTML('Offline', offline) : groupHTML('Friends', sorted)) : '<div class="empty-note">No Steam friends found on this PC yet. Add one above.</div>'}`;
+}
+
 async function socialDo(promise, okMsg) {
   const r = await promise;
   if (!r || !r.ok) { toast((r && r.error) || 'Something went wrong', true); if (r && r.view) S.social = r.view; return null; }
@@ -1268,6 +1341,12 @@ function bindFriends() {
   page.addEventListener('click', async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.dataset.frtab) { S.frTab = t.dataset.frtab; return renderFriends(); }
+    if (t.dataset.settab) S.setTab = t.dataset.settab;
+    if (t.id === 'sfCopy') { const c = t.textContent.trim(); await api.copy(c); return toast(`Copied your Steam friend code ${c}`); }
+    if (t.id === 'sfRefresh') return renderSteamFriends($('#frBody'), true);
+    if (t.id === 'sfAddBtn') return addSteamFriend();
+    if (t.dataset.sf) return api.steamFriendOpen(t.dataset.sf, t.dataset.id);
     if (t.id === 'frCreate') {
       const name = $('#frName').value.trim();
       if (name.length < 2) return toast('Pick a name with at least 2 characters', true);
@@ -1311,6 +1390,7 @@ function bindFriends() {
   });
   page.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
+    if (e.target.id === 'sfAdd') { e.preventDefault(); return addSteamFriend(); }
     if (e.target.id === 'frAddCode') { e.preventDefault(); addFriendFromInput(); }
     if (e.target.id === 'frName') { e.preventDefault(); $('#frCreate').click(); }
   });
@@ -1320,12 +1400,42 @@ function bindFriends() {
     e.target.value = v;
   });
 }
+async function addSteamFriend() {
+  const inp = $('#sfAdd');
+  const v = inp.value.trim();
+  if (!v) return;
+  const r = await api.steamFriendAdd(v);
+  if (!r.ok) return toast(r.error, true);
+  inp.value = '';
+  toast('Steam is sending the friend request. Check Steam if it asks you to confirm.');
+}
+
 async function addFriendFromInput() {
   const inp = $('#frAddCode');
   const code = inp.value.trim();
   if (!code) return;
   const r = await socialDo(api.social.add(code), (x) => (x.state === 'accepted' ? `You and ${x.name} are now friends 🎉` : `Request sent to ${x.name}`));
   if (r) { const i = $('#frAddCode'); if (i) i.value = ''; }
+}
+
+/* =============== boost / fps =============== */
+function paintBoost() {
+  const b = S.boost || {};
+  const chip = $('#boostChip');
+  chip.classList.toggle('on', !!b.enabled);
+  chip.classList.toggle('active', !!b.active);
+  $('#boostText').textContent = b.active ? 'Boosted' : 'Boost';
+  chip.title = b.active
+    ? `Boosting ${b.active.name}:\n${b.active.steps.map((x) => `${x.ok ? '✓' : '✗'} ${x.text}`).join('\n')}`
+    : b.enabled ? 'Boost is on. It kicks in when a game starts. Click to turn off.' : 'Game boost: High performance power plan, high priority for the game, Lumen and downloads out of the way. Click to turn on.';
+}
+async function toggleBoost() {
+  const on = !S.settings.boost;
+  await saveSetting({ boost: on });
+  S.boost = await api.boostGet();
+  paintBoost();
+  toast(on ? (S.running ? 'Boost on for this game' : 'Boost on. It kicks in when you start a game.') : 'Boost off');
+  if (S.view === 'settings') renderSettings();
 }
 
 /* =============== app updates =============== */
@@ -1897,6 +2007,7 @@ function bindInput() {
       toast(r.via === 'steam' ? `Updating ${g.name}` : `Updating ${g.name}. It'll close by itself when it's done.`);
     }
   });
+  $('#boostChip').onclick = toggleBoost;
   $('#verBtn').onclick = (e) => { e.stopPropagation(); manualUpdateCheck(); };
   $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast('Downloading update…'); } };
 
@@ -2093,6 +2204,14 @@ window.addEventListener('focus', () => document.body.classList.remove('idle'));
     setTimeout(paintDlBar, 9100);
   });
   api.onBack(back);
+  S.boost = await api.boostGet(); paintBoost();
+  api.onBoost((v) => {
+    const was = S.boost && S.boost.active;
+    S.boost = v; paintBoost();
+    if (v.active && !was) toast(`Boosting ${v.active.name}`);
+  });
+  S.fps = await api.fpsStatus();
+  api.onFps((f) => { S.fps = { ...S.fps, ...f }; if (S.view === 'settings' && S.setTab === 'performance') renderSettings(); });
   (await api.updatingList()).forEach((a) => S.updating.add(a));
   api.onUpdated((u) => {
     const g = gameById(u.id);

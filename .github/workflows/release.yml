@@ -70,6 +70,27 @@ jobs:
       - name: Bake in friends server address
         shell: bash
         run: echo '{"friendsServer":"${{ needs.check.outputs.friends }}"}' > src/config.json
+      - name: Bundle PresentMon (FPS counter, MIT licence)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p vendor
+          echo "PresentMon release assets:"
+          gh api repos/GameTechDev/PresentMon/releases/latest -q '.tag_name + ": " + ([.assets[].name] | join(", "))' || true
+          # the console app, not the overlay installer
+          URL=$(gh api repos/GameTechDev/PresentMon/releases/latest -q '[.assets[] | select(.name | test("^PresentMon-[0-9.]+-x64\\.exe$"; "i"))][0].browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            URL=$(gh api "repos/GameTechDev/PresentMon/releases?per_page=10" -q '[.[].assets[] | select(.name | test("^PresentMon-[0-9.]+-x64\\.exe$"; "i"))][0].browser_download_url // empty')
+          fi
+          if [ -n "$URL" ]; then
+            echo "Using $URL"
+            curl -sSL "$URL" -o vendor/PresentMon.exe
+            curl -sSL https://raw.githubusercontent.com/GameTechDev/PresentMon/main/LICENSE.txt -o vendor/PresentMon-LICENSE.txt || true
+            ls -la vendor
+          else
+            echo "::warning::Couldn't find a PresentMon console build; the FPS counter will say it isn't installed."
+          fi
       - name: Build and publish (Windows)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

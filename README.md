@@ -55,6 +55,9 @@ Watch the build under the **Actions** tab. It takes about 5 minutes. If the vers
 - Steam-style download bar and Downloads page with speed, amount left and time left
 - Optional Steam control: pause, resume, queue and stop downloads, pause all, update without opening the game
 - Background apps (Wallpaper Engine etc.) never count as playing
+- Game Boost: High performance power plan, high game priority, Lumen and downloads out of the way while playing
+- Subtle FPS counter overlay (PresentMon, no injection) with 1% lows and NVIDIA GPU stats
+- Steam friends: add by friend code, friends list, live status with a Steam Web API key
 - End game button, break reminders, disk space per drive, V-Sync / unlimited frame rate
 - Playtime tracking, activity charts, screenshots
 - Smooth animations, plus a low-end mode that turns them all off

@@ -1,5 +1,11 @@
 // Shown once after Lumen updates. Newest first.
 const CHANGELOG = {
+  '2.5.0': [
+    'Boost (top bar): High performance power plan, high priority for your game, Lumen and downloads out of the way while you play',
+    'FPS counter in the corner of your screen with 1% lows and GPU usage. Turn it on in Settings → Performance, Ctrl+Shift+F to hide it',
+    'Steam friends: add people with their Steam friend code, see your friends list, message them',
+    'Fixed: a game with a missing folder name in Steam could be mistaken for other games',
+  ],
   '2.4.2': [
     'Friends redesigned around your player card, showing the game you\'re in and your week',
     'Nudge buttons appear when you point at a friend instead of crowding every row',

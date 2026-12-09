@@ -733,3 +733,27 @@ body.idle *, body.idle *::before, body.idle *::after { animation-play-state: pau
 .friend:hover .nudge-btn, .friend:focus-within .nudge-btn { opacity: 1; transform: none; }
 @media (hover: none) { .friend .nudge-btn { opacity: 1; transform: none; } }
 @media (max-width: 1100px) { .fr-top2 { grid-template-columns: 1fr; } }
+
+/* boost chip */
+.boost-chip { display: flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 13px 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 650; color: var(--fg-3); background: var(--glass); border: 1px solid var(--line); transition: color var(--t), border-color var(--t), background var(--t); }
+.boost-chip .ico { width: 14px; height: 14px; }
+.boost-chip:hover { color: var(--fg); border-color: var(--line-2); }
+.boost-chip.on { color: var(--fg); border-color: rgba(255,255,255,.28); }
+.boost-chip.on .ico { color: #facc15; }
+.boost-chip.active { color: #1a1300; background: #facc15; border-color: #facc15; }
+.boost-chip.active .ico { color: #1a1300; }
+.set-row small br + * { margin-top: 2px; }
+
+/* friends: Lumen / Steam switch */
+.fr-switch { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); margin-bottom: 22px; }
+.fr-switch button { height: 32px; padding: 0 14px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--fg-3); }
+.fr-switch button:hover { color: var(--fg); }
+.fr-switch button.active { background: rgba(255,255,255,.1); color: var(--fg); }
+.sf-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 30px; margin-bottom: 18px; flex-wrap: wrap; }
+.sf-head h2 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.sf-head p { margin: 0; color: var(--fg-2); font-size: 14px; line-height: 1.55; max-width: 60ch; }
+.sf-mine { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; font-size: 12.5px; color: var(--fg-3); }
+.sf-av { position: relative; flex: none; width: 42px; height: 42px; border-radius: 10px; background: #2a2a30; display: grid; place-items: center; font-weight: 700; color: var(--fg-2); }
+.sf-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 10px; z-index: 1; }
+.sf-av .st { position: absolute; z-index: 2; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: #52525b; box-shadow: 0 0 0 3px #141417; }
+.sf-av .st.online { background: var(--ok); } .sf-av .st.playing { background: var(--dl); }

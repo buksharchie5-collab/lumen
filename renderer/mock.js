@@ -25,7 +25,7 @@ if (!window.lumen) {
     const g = games[Math.floor(Math.random() * 6)];
     sessions.push({ appid: g.appid, start, end: start + (20 + Math.random() * 200) * 60000 });
   }
-  let settings = { lowEnd: false, noBlur: false, noAnimations: false, noAmbient: false, lowResArt: false, smoothScroll: true, disableGpu: false, statsInterval: 2000, accent: 'mono', glass: 'normal', cardSize: 'm', showClock: true, steamPath: '', includeEpic: true, hideUninstalled: true, onlineArt: true, backgroundApps: ['431960'], frameRate: 'vsync', playReminder: 0, sgdbKey: '', favorites: ['steam:3527290', 'steam:1145360'], hidden: [], customGames: [{ id: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe' }], customArt: {}, launchOnStartup: false, startMinimized: false, closeToTray: true, minimizeOnLaunch: true, notifyDownloads: true, autoUpdate: true, sharePlaying: true, appearOffline: false, notifyFriends: true, notifyNudges: true, hotkey: 'Control+Shift+L' };
+  let settings = { lowEnd: false, noBlur: false, noAnimations: false, noAmbient: false, lowResArt: false, smoothScroll: true, disableGpu: false, statsInterval: 2000, accent: 'mono', glass: 'normal', cardSize: 'm', showClock: true, steamPath: '', includeEpic: true, hideUninstalled: true, onlineArt: true, backgroundApps: ['431960'], frameRate: 'vsync', playReminder: 0, boost: false, boostPower: true, boostPriority: true, boostDownloads: true, fpsCounter: true, fpsCorner: 'top-left', fpsSize: 'm', fpsDetail: true, fpsBackdrop: false, sgdbKey: '', steamApiKey: 'x', favorites: ['steam:3527290', 'steam:1145360'], hidden: [], customGames: [{ id: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe' }], customArt: {}, launchOnStartup: false, startMinimized: false, closeToTray: true, minimizeOnLaunch: true, notifyDownloads: true, autoUpdate: true, sharePlaying: true, appearOffline: false, notifyFriends: true, notifyNudges: true, hotkey: 'Control+Shift+L' };
   const lib = { games, steam: { found: true, path: 'C:\\Program Files (x86)\\Steam', libraries: ['C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary'], count: 13 }, epic: { found: true, path: '', count: 1 }, custom: { count: 1 }, user: { name: 'Archie', avatar: null } };
   let dlp = 0.41;
   const dls = () => [
@@ -54,6 +54,13 @@ if (!window.lumen) {
     getStats: async () => ({ cpu: Math.round(8 + Math.random() * 20), memUsed: 11.2e9, memTotal: 34.3e9 }),
     openDataFolder: async () => {}, restart: async () => {}, info: async () => ({ version: '2.2.0', platform: 'win32', flatpak: false }),
     updateStatus: async () => ({ state: 'latest', version: '2.4.1' }), checkUpdate: async () => ({ state: 'latest', version: '2.4.1', checkedAt: Date.now() }), downloadUpdate: async () => {}, installUpdate: async () => true, onUpdate: on('x'),
+    boostGet: async () => ({ enabled: settings.boost, active: settings.boost ? { name: 'PEAK', steps: [{ ok: true, text: 'High performance power plan' }, { ok: true, text: 'Lumen moved out of the way' }, { ok: true, text: 'Game set to high priority' }] } : null }), onBoost: on('x'),
+    fpsStatus: async () => ({ status: 'needs-permission', platform: 'win32', bundled: true }), fpsPermission: async () => ({ ok: true }), fpsPreview: async () => true, onFps: on('x'),
+    steamFriends: async () => ({ ok: true, myCode: '12345678', myId64: '76561197972611406', live: !!settings.steamApiKey, hasKey: !!settings.steamApiKey, friends: [
+      { id64: '76561198059031160', code: '98765432', name: 'Ollie', avatar: null, state: 1, game: { name: 'Rust', appid: '252490' } },
+      { id64: '76561197971489072', code: '11223344', name: 'Maya', avatar: null, state: 1, game: null },
+      { id64: '76561197971489073', code: '11223345', name: 'Jayden', avatar: null, state: 0, game: null, lastSeen: Date.now() - 7200000 } ] }),
+    steamFriendAdd: async (t) => (/^\d+$/.test(t) ? { ok: true } : { ok: false, error: 'That doesn\'t look like a Steam friend code or profile link' }), steamFriendOpen: async () => true,
     minimize() {}, maximize() {}, close() {},
     social: (() => {
       const wk = '2026-W50';

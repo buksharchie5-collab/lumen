@@ -16,6 +16,18 @@ const DEFAULTS = {
   smoothScroll: true,
   frameRate: 'vsync',
   playReminder: 0,
+  // game boost
+  boost: false,
+  boostPower: true,
+  boostPriority: true,
+  boostDownloads: true,
+  // fps counter
+  fpsCounter: false,
+  fpsCorner: 'top-left',
+  fpsSize: 'm',
+  fpsDetail: true,
+  fpsBackdrop: false,
+  fpsHotkey: 'Control+Shift+F',
   disableGpu: false,
   statsInterval: 2000,
   // appearance
@@ -29,6 +41,7 @@ const DEFAULTS = {
   hideUninstalled: true,
   onlineArt: true,
   sgdbKey: '',
+  steamApiKey: '',
   favorites: [],
   hidden: [],
   customGames: [],

@@ -1,7 +1,7 @@
 {
   "name": "lumen-launcher",
   "productName": "Lumen",
-  "version": "2.4.2",
+  "version": "2.5.0",
   "description": "A clean, fast game launcher for your Steam, Epic and other games.",
   "main": "main.js",
   "author": {
@@ -35,7 +35,8 @@
       "preload.js",
       "src/**/*",
       "renderer/**/*",
-      "build/icon.png"
+      "build/icon.png",
+      "overlay-preload.js"
     ],
     "publish": [
       {
@@ -110,7 +111,16 @@
         "--talk-name=org.kde.StatusNotifierWatcher",
         "--talk-name=org.freedesktop.Flatpak"
       ]
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "homepage": "https://github.com/buksharchie5-collab/lumen"
 }
