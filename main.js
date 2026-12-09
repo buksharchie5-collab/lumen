@@ -121,8 +121,19 @@ function refreshTrayMenu() {
     { type: 'separator' },
     ...(playing ? [{ label: `End ${playing.name}`, click: () => stopGame(playing).then((r) => { if (!r.ok) notify('Couldn\'t end the game', r.error); }) }, { type: 'separator' }] : []),
     ...(recent.length ? [{ label: 'Play recent', enabled: false }, ...recent, { type: 'separator' }] : []),
+    { label: updater && updater.status.state === 'ready' ? `Restart to update to ${updater.status.next}` : 'Check for updates', click: trayUpdate },
+    { type: 'separator' },
     { label: 'Quit Lumen', click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+async function trayUpdate() {
+  if (!updater || updater.status.state === 'dev') return notify('Lumen', 'Updates only work in the installed version.');
+  if (updater.status.state === 'ready') { quitting = true; if (tracker) tracker.stop(); updater.install(); return; }
+  const st = await updater.check();
+  if (st.state === 'latest') notify('Lumen is up to date', `You're on the latest version (${app.getVersion()}).`);
+  else if (st.state === 'downloading' || st.state === 'available') notify('Update found', `Lumen ${st.next} is downloading. You'll get a Restart button when it's ready.`);
+  else if (st.state === 'error') notify('Couldn\'t check for updates', st.message || 'Check your internet connection.');
 }
 
 function registerHotkey() {
@@ -725,6 +736,7 @@ app.whenReady().then(async () => {
   updater = new Updater();
   updater.on('status', (st) => {
     send('update:status', st);
+    if (st.state === 'ready' || st.state === 'latest') refreshTrayMenu();
     if (st.state === 'ready' && tray) tray.setToolTip(`Lumen: update ${st.next} ready, restart to install`);
   });
   updater.start(settings.autoUpdate);

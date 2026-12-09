@@ -1,0 +1,17 @@
+// Shown once after Lumen updates. Newest first.
+const CHANGELOG = {
+  '2.4.1': [
+    'Friends is switched on: make a profile in the Friends tab and add people by code',
+    'Click the version number under Settings in the side bar to check for updates',
+    'Check for updates in the tray menu too',
+    'This "What\'s new" popup after every update',
+  ],
+  '2.4.0': [
+    'Pause, resume, queue and stop Steam downloads (switch on Steam control in Downloads)',
+    'Update games without them opening',
+    'Wallpaper Engine and other background apps no longer count as playing',
+    'Free space per drive, break reminders, frame rate option, press ? for shortcuts',
+  ],
+  '2.3.2': ['New Downloads page with amount left and time left', 'Playing now works for games Steam doesn\'t report'],
+  '2.3.1': ['End game button'],
+};

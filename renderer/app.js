@@ -1290,6 +1290,10 @@ function updateText(u) {
 }
 function paintUpdate() {
   const u = S.update || {};
+  $('#verText').textContent = u.version && u.state !== 'dev' ? `v${u.version}` : 'dev';
+  $('#verDot').hidden = u.state !== 'ready' && u.state !== 'available';
+  $('#verTip').textContent = u.state === 'ready' ? `Restart to update to ${u.next}` : u.state === 'downloading' ? `Downloading ${u.next} · ${u.percent || 0}%` : 'Check for updates';
+  $('#verBtn').classList.toggle('busy', u.state === 'checking' || u.state === 'downloading');
   const chip = $('#updateChip');
   chip.hidden = !(u.state === 'ready' || u.state === 'available');
   chip.classList.toggle('soft', u.state === 'available');
@@ -1312,6 +1316,35 @@ function updateButtons(u) {
   if (u.state === 'checking' || u.state === 'downloading') return '';
   return `<button class="btn ghost" id="btnUpdCheck">${icon('refresh')}Check now</button>`;
 }
+async function manualUpdateCheck() {
+  const u = S.update || {};
+  if (u.state === 'dev') return toast('Updates only work in the installed version of Lumen');
+  if (u.state === 'ready') return installUpdate();
+  if (u.state === 'downloading') return toast(`Downloading Lumen ${u.next}… ${u.percent || 0}%`);
+  if (u.state === 'available') { api.downloadUpdate(); return toast(`Downloading Lumen ${u.next}…`); }
+  S.update = { ...u, state: 'checking' };
+  paintUpdate();
+  toast('Checking for updates…');
+  const r = (await api.checkUpdate()) || S.update;
+  S.update = r;
+  paintUpdate();
+  if (r.state === 'latest') toast(`You're on the latest version (${r.version}) ✓`);
+  else if (r.state === 'downloading') toast(`Found Lumen ${r.next}. Downloading it now…`);
+  else if (r.state === 'available') toast(`Lumen ${r.next} is available. Click the version again to download it.`);
+  else if (r.state === 'ready') toast(`Lumen ${r.next} is ready. Click the version to restart.`);
+  else if (r.state === 'error') toast(`Couldn't check for updates${r.message ? `: ${r.message}` : ''}`, true);
+}
+
+function showWhatsNew(version) {
+  const items = (typeof CHANGELOG !== 'undefined' && CHANGELOG[version]) || null;
+  if (!items) return;
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  bd.innerHTML = `<div class="modal whatsnew"><div class="eyebrow">Updated</div><h3>What's new in Lumen ${esc(version)}</h3><ul>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="m-actions"><button class="btn">Nice</button></div></div>`;
+  document.body.appendChild(bd);
+  bd.onclick = (e) => { if (e.target === bd || e.target.closest('button')) bd.remove(); };
+}
+
 async function installUpdate() {
   toast('Restarting to update…');
   await api.installUpdate();
@@ -1752,7 +1785,7 @@ function bindInput() {
   $('#winClose').onclick = () => api.close();
   $('#navBack').onclick = back;
   $('#searchBtn').onclick = openPalette;
-  $('#rail').onclick = (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); };
+  $('#rail').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
   $('#dlbar').onclick = (e) => {
     if (e.target.closest('#dlbarPlay')) { const f = S.doneFlash; if (f) play(gameById(f.id)); S.doneFlash = null; paintDlBar(); return; }
     setView('downloads');
@@ -1811,6 +1844,7 @@ function bindInput() {
       toast(r.via === 'steam' ? `Updating ${g.name}` : `Updating ${g.name}. It'll close by itself when it's done.`);
     }
   });
+  $('#verBtn').onclick = (e) => { e.stopPropagation(); manualUpdateCheck(); };
   $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast('Downloading update…'); } };
 
   // feature + game page buttons
@@ -2047,5 +2081,13 @@ window.addEventListener('focus', () => document.body.classList.remove('idle'));
   });
   await Promise.all([waitArt, new Promise((r) => setTimeout(r, Math.max(0, minShow - (performance.now() - t0))))]);
   $('#splash').classList.add('out');
+  try {
+    const v = S.update && S.update.version;
+    const seen = localStorage.getItem('lumen.seenVersion');
+    if (v && S.update.state !== 'dev') {
+      if (seen && seen !== v) setTimeout(() => showWhatsNew(v), 900);
+      localStorage.setItem('lumen.seenVersion', v);
+    }
+  } catch { /* storage unavailable */ }
   setTimeout(() => $('#splash').remove(), 700);
 })();

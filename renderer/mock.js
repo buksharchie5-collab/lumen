@@ -53,7 +53,7 @@ if (!window.lumen) {
     getCaptures: async () => [], showCapture: async () => {},
     getStats: async () => ({ cpu: Math.round(8 + Math.random() * 20), memUsed: 11.2e9, memTotal: 34.3e9 }),
     openDataFolder: async () => {}, restart: async () => {}, info: async () => ({ version: '2.2.0', platform: 'win32', flatpak: false }),
-    updateStatus: async () => ({ state: 'ready', version: '2.1.0', next: '2.1.1', notes: 'Bug fixes' }), checkUpdate: async () => ({ state: 'latest', version: '2.1.0', checkedAt: Date.now() }), downloadUpdate: async () => {}, installUpdate: async () => true, onUpdate: on('x'),
+    updateStatus: async () => ({ state: 'latest', version: '2.4.1' }), checkUpdate: async () => ({ state: 'latest', version: '2.4.1', checkedAt: Date.now() }), downloadUpdate: async () => {}, installUpdate: async () => true, onUpdate: on('x'),
     minimize() {}, maximize() {}, close() {},
     social: (() => {
       const wk = '2026-W50';
