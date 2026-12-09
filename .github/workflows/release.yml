@@ -34,6 +34,8 @@ jobs:
           CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           URL=""
+          CF_ACC=$(printf '%s' "$CF_ACC" | tr -d '[:space:]')
+          CF_TOKEN=$(printf '%s' "$CF_TOKEN" | tr -d '[:space:]')
           if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACC" ]; then
             SUB=$(curl -sS -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
             [ -n "$SUB" ] && URL="https://lumen-friends.$SUB.workers.dev"
