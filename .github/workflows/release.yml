@@ -35,7 +35,7 @@ jobs:
         run: |
           URL=""
           if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACC" ]; then
-            SUB=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/subdomain" | node -e "process.stdout.write((JSON.parse(require('fs').readFileSync(0,'utf8')).result||{}).subdomain||'')")
+            SUB=$(curl -s -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CF_ACC/workers/subdomain" | node -e "let j={};try{j=JSON.parse(require('fs').readFileSync(0,'utf8')||'{}')}catch(e){};if(j.errors&&j.errors.length)console.error('Cloudflare says:',JSON.stringify(j.errors));process.stdout.write((j.result||{}).subdomain||'')")
             [ -n "$SUB" ] && URL="https://lumen-friends.$SUB.workers.dev"
           fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"

@@ -25,6 +25,7 @@ const S = {
   update: { state: 'idle' },
   info: { platform: 'win32', flatpak: false },
   social: null,
+  updating: new Set(),
 };
 
 /* =============== helpers =============== */
@@ -526,7 +527,7 @@ async function renderGame() {
       <div class="mini reveal"><small>Last 30 days</small><b>${fmtDur(monthMin)}</b><div class="sub">${sessions.filter((s) => s.start > Date.now() - 30 * DAY).length} sessions</div></div>
       <div class="mini reveal"><small>Size on disk</small><b>${g.sizeBytes ? fmtBytes(g.sizeBytes) : '—'}</b><div class="sub">${esc(g.library ? g.library.slice(0, 3) : g.installDir ? g.installDir.slice(0, 3) : '')}</div></div>
     </div>
-    ${d ? `<div class="dl-item reveal" style="grid-template-columns:1fr auto" data-goto="downloads"><div><div class="state ${d.state}">${stateLabel(d.state)}</div><div class="pbar"><i style="width:${Math.round(d.progress * 100)}%"></i></div><div class="nums"><span>${Math.round(d.progress * 100)}%</span>${d.total ? `<span>${fmtBytes(d.done)} of ${fmtBytes(d.total)}</span>` : ''}${d.speed ? `<span>${fmtBytes(d.speed, 1)}/s</span>` : ''}<span>${fmtEta(d.eta)}</span></div></div><button class="btn ghost">View downloads</button></div>` : ''}
+    ${d ? `<div class="dl-item reveal" style="grid-template-columns:1fr auto" data-goto="downloads"><div><div class="state ${d.state}">${stateLabel(d.state)}</div><div class="pbar"><i style="width:${Math.round(d.progress * 100)}%"></i></div><div class="nums"><span>${Math.round(d.progress * 100)}%</span>${d.total ? `<span>${fmtBytes(d.done)} of ${fmtBytes(d.total)} · ${fmtBytes(Math.max(0, d.total - d.done))} left</span>` : ''}${d.speed ? `<span>${fmtBytes(d.speed, 1)}/s</span>` : ''}<span>${fmtEta(d.eta)}</span></div></div><button class="btn ghost">View downloads</button></div>` : ''}
     <div class="panel reveal"><div class="panel-head"><h3>Your last 30 days</h3><small class="muted">hours per day</small></div><div class="chart" id="gameChart"></div></div>
     <div class="two-col">
       <div class="panel reveal"><div class="panel-head"><h3>Recent sessions</h3><small class="muted">tracked by Lumen</small></div><div id="gameSessions"></div></div>
@@ -702,6 +703,7 @@ function setDownloads(list) {
   S.downloads = list || [];
   S.dlMap = {};
   S.downloads.forEach((d) => { S.dlMap[d.appid] = d; });
+  [...S.updating].forEach((a) => { if (!S.dlMap[a]) S.updating.delete(a); });
   const active = S.downloads.filter((d) => d.state !== 'queued').length;
   const badge = $('#dlBadge');
   badge.hidden = !S.downloads.length;
@@ -748,7 +750,7 @@ function paintDlBar() {
   if (first.state === 'downloading' || first.state === 'installing' || first.state === 'verifying') nums.push(`${pct}%`);
   if (first.speed) nums.push(`${fmtBytes(first.speed, 1)}/s`);
   if (first.eta) nums.push(fmtEta(first.eta));
-  if (first.state === 'downloading' && first.total) nums.push(`${fmtBytes(first.done)} / ${fmtBytes(first.total)}`);
+  if (first.state === 'downloading' && first.total) nums.push(`${fmtBytes(dlLeft(first))} left`);
   $('#dlbarNums').textContent = nums.join(' · ');
   $('#dlbarFill').style.width = `${pct}%`;
   const waiting = S.downloads.length - list.length;
@@ -760,44 +762,104 @@ function paintDlBar() {
   }
 }
 
+const dlLeft = (d) => Math.max(0, (d.total || 0) - (d.done || 0));
+const isActive = (d) => d.state === 'downloading' || d.state === 'installing' || d.state === 'verifying';
+function dlSizeLine(d) {
+  if (!d.total) return d.state === 'installing' ? 'Installing files…' : '';
+  if (!d.done) return `${fmtBytes(d.total)} ${d.newInstall ? 'download' : 'update'}`;
+  return `${fmtBytes(d.done)} of ${fmtBytes(d.total)} · ${fmtBytes(dlLeft(d))} left`;
+}
+function waitLabel(d) {
+  if (S.updating.has(d.appid)) return 'Updating…';
+  return d.state === 'paused' ? 'Paused' : 'Queued';
+}
+
 function renderDownloads() {
   const wrap = $('#dlList');
-  const note = $('#dlNote');
-  if (note) note.hidden = !S.downloads.some((d) => d.state === 'queued' || d.state === 'paused');
-  if (!S.downloads.length) {
+  const sum = $('#dlSummary');
+  const list = S.downloads;
+  if (!list.length) {
+    sum.innerHTML = '';
+    wrap.dataset.key = '';
     wrap.innerHTML = `<div class="dl-empty"><div class="ok">${icon('check', 28)}</div><h3>Everything's up to date</h3><p>Steam downloads and updates show up here while they run.</p></div>`;
     return;
   }
-  // update in place when the same items are showing, so progress bars animate smoothly
-  const ids = S.downloads.map((d) => `${d.appid}:${d.state === 'queued' || d.state === 'paused' ? 'w' : 'a'}`).join(',');
-  if (wrap.dataset.ids !== ids) {
-    wrap.dataset.ids = ids;
-    wrap.innerHTML = '';
-    S.downloads.forEach((d, i) => {
+  const active = list.filter(isActive);
+  const waiting = list.filter((d) => !isActive(d));
+  const totalLeft = list.reduce((a, d) => a + dlLeft(d), 0);
+  sum.innerHTML = [
+    active.length ? `<span class="pill-s blue">${active.length} downloading</span>` : '',
+    waiting.length ? `<span class="pill-s">${waiting.length} waiting</span>` : '',
+    totalLeft ? `<span class="muted">${fmtBytes(totalLeft)} left in total</span>` : '',
+  ].join('');
+
+  // Rebuild only when the set of items or their state changes; otherwise update numbers in place
+  const key = list.map((d) => `${d.appid}:${isActive(d) ? 'a' : 'w'}:${S.updating.has(d.appid) ? 'u' : ''}`).join(',');
+  if (wrap.dataset.key !== key) {
+    wrap.dataset.key = key;
+    let html = '';
+    active.forEach((d) => {
       const g = gameByAppid(d.appid);
-      const el = document.createElement('div');
-      el.className = 'dl-item';
-      el.style.animationDelay = `${i * 50}ms`;
-      el.dataset.appid = d.appid;
-      el.appendChild(g ? thumb(g) : document.createElement('div'));
-      const pending = d.state === 'queued' || d.state === 'paused';
-      el.insertAdjacentHTML('beforeend', `<div><div class="name">${esc(d.name)}</div><div class="state"></div><div class="pbar"><i style="width:0"></i></div><div class="nums"></div></div><div class="actions">${pending && g && g.installed ? `<button class="btn" data-play="${esc(g.id)}">${icon('download')}Update &amp; play</button>` : ''}${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View</button>` : ''}</div>`);
-      wrap.appendChild(el);
+      html += `<div class="dl-hero" data-appid="${d.appid}">
+        <div class="dl-hero-art" data-art="${esc(g ? g.id : '')}"></div>
+        <div class="dl-hero-body">
+          <div class="dl-hero-top">
+            <div style="min-width:0"><div class="state ${d.state}" data-f="state"></div><h2>${esc(d.name)}</h2></div>
+            <div class="dl-pct" data-f="pct"></div>
+          </div>
+          <div class="pbar big"><i data-f="bar" style="width:0"></i></div>
+          <div class="dl-stats">
+            <div><small>Downloaded</small><b data-f="done"></b></div>
+            <div><small>Left</small><b data-f="left"></b></div>
+            <div><small>Speed</small><b data-f="speed"></b></div>
+            <div><small>Time left</small><b data-f="eta"></b></div>
+          </div>
+          <div class="actions">${g ? `<button class="btn ghost" data-open="${esc(g.id)}">View game</button>` : ''}<button class="btn ghost" data-dlsteam>${icon('external')}Open in Steam</button></div>
+        </div></div>`;
     });
-    wrap.dataset.ids = ids;
+    if (waiting.length) {
+      html += `<div class="dl-sec"><h4>Up next · ${waiting.length}</h4><p class="muted">Steam only installs these when the game starts. <b>Update</b> starts it, lets Steam install the update, then closes the game straight away.</p></div>`;
+      waiting.forEach((d, i) => {
+        const g = gameByAppid(d.appid);
+        const upd = S.updating.has(d.appid);
+        html += `<div class="dl-row" data-appid="${d.appid}" style="animation-delay:${i * 40}ms">
+          <div class="dl-thumb" data-art="${esc(g ? g.id : '')}"></div>
+          <div class="grow"><div class="name">${esc(d.name)}</div>
+            <div class="sub"><span class="state ${upd ? 'downloading' : d.state}" data-f="state"></span><span data-f="size"></span></div>
+            <div class="pbar sm"><i data-f="bar" style="width:0"></i></div></div>
+          <div class="actions">${g && g.installed && !upd ? `<button class="btn" data-dlupdate="${esc(g.id)}">${icon('download')}Update</button><button class="btn ghost" data-play="${esc(g.id)}">Update &amp; play</button>` : ''}${upd ? '<span class="spin-s"></span>' : ''}${g ? `<button class="btn ghost icon-only" data-open="${esc(g.id)}" title="View game">${icon('chev')}</button>` : ''}</div>
+        </div>`;
+      });
+    }
+    wrap.innerHTML = html;
+    $$('[data-art]', wrap).forEach((el) => {
+      const g = gameById(el.dataset.art);
+      if (!g) return;
+      el.appendChild(placeholder(g, { small: true }));
+      const big = el.classList.contains('dl-hero-art');
+      el.appendChild(artImg(big && !lowRes() ? [...g.art.hero, ...g.art.header] : [...g.art.header, ...g.art.hero]));
+    });
   }
-  S.downloads.forEach((d) => {
-    const el = wrap.querySelector(`.dl-item[data-appid="${d.appid}"]`);
+  list.forEach((d) => {
+    const el = wrap.querySelector(`[data-appid="${d.appid}"]`);
     if (!el) return;
-    const st = $('.state', el);
-    st.className = `state ${d.state}`;
-    st.textContent = `${stateLabel(d.state)}${d.newInstall ? ' · new install' : ' · update'}`;
-    $('.pbar i', el).style.width = `${Math.round(d.progress * 100)}%`;
-    const nums = [`${Math.round(d.progress * 100)}%`];
-    if (d.total) nums.push(`${fmtBytes(d.done)} of ${fmtBytes(d.total)}`);
-    if (d.speed) nums.push(`${fmtBytes(d.speed, 1)}/s`);
-    if (d.eta) nums.push(fmtEta(d.eta));
-    $('.nums', el).innerHTML = nums.map((n) => `<span>${n}</span>`).join('');
+    const f = (n) => el.querySelector(`[data-f="${n}"]`);
+    const pct = Math.round(d.progress * 100);
+    if (isActive(d)) {
+      f('state').className = `state ${d.state}`;
+      f('state').textContent = `${stateLabel(d.state)} · ${d.newInstall ? 'new install' : 'update'}`;
+      f('pct').textContent = `${pct}%`;
+      f('bar').style.width = `${pct}%`;
+      f('done').textContent = d.total ? `${fmtBytes(d.done)} of ${fmtBytes(d.total)}` : '—';
+      f('left').textContent = d.total ? fmtBytes(dlLeft(d)) : '—';
+      f('speed').textContent = d.speed ? `${fmtBytes(d.speed, 1)}/s` : d.state === 'downloading' ? 'Starting…' : '—';
+      f('eta').textContent = d.eta ? fmtEta(d.eta).replace(' left', '') : '—';
+    } else {
+      f('state').textContent = waitLabel(d);
+      f('size').textContent = dlSizeLine(d);
+      f('bar').style.width = `${pct}%`;
+      f('bar').parentElement.hidden = !pct;
+    }
   });
 }
 
@@ -1272,6 +1334,7 @@ function showCtx(x, y, g) {
   const items = [
     isRunning(g) ? ['stop', 'End game', 'stop', 'danger'] : null,
     ['play', S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) ? 'Update & play' : 'Play', 'play', 'primary', !g.installed && !custom],
+    S.dlMap[g.appid] && ['queued', 'paused'].includes(S.dlMap[g.appid].state) && g.installed ? ['update', 'Update (don\'t play)', 'download'] : null,
     S.dlMap[g.appid] ? ['downloads', 'Open Steam downloads', 'download'] : null,
     ['open', 'View game', 'info'],
     ['fav', isFav(g) ? 'Remove from Favourites' : 'Add to Favourites', 'star'],
@@ -1312,6 +1375,12 @@ async function gameAction(act, g) {
   switch (act) {
     case 'play': return play(g);
     case 'stop': return endGame(g);
+    case 'update': {
+      const r = await api.updateGame(g.id);
+      if (!r || !r.ok) return toast((r && r.error) || 'Couldn\'t start the update', true);
+      S.updating.add(g.appid); if (S.view === 'downloads') renderDownloads();
+      return toast(`Updating ${g.name}. It'll close by itself when it's done.`);
+    }
     case 'open': return openGame(g.id);
     case 'fav': return toggleFav(g);
     case 'folder': return api.openFolder(g.id);
@@ -1472,7 +1541,7 @@ function setView(v, { push = true, backward = false } = {}) {
   if (v === 'friends') { renderFriends(); api.social.refresh().then((x) => { S.social = x; if (S.view === 'friends') renderFriends(); }); }
   if (v === 'activity') renderActivity();
   if (v === 'captures') renderCaptures();
-  if (v === 'downloads') { $('#dlList').dataset.ids = ''; renderDownloads(); }
+  if (v === 'downloads') { $('#dlList').dataset.key = ''; renderDownloads(); }
   if (v === 'settings') renderSettings();
 }
 function back() {
@@ -1623,6 +1692,18 @@ function bindInput() {
     setView('downloads');
   };
   $('#openSteamDl').onclick = () => api.openSteamDownloads();
+  $('#dlList').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-dlsteam]')) return api.openSteamDownloads();
+    const u = e.target.closest('[data-dlupdate]');
+    if (u) {
+      const g = gameById(u.dataset.dlupdate);
+      const r = await api.updateGame(g.id);
+      if (!r || !r.ok) return toast((r && r.error) || 'Couldn\'t start the update', true);
+      S.updating.add(g.appid);
+      renderDownloads();
+      toast(`Updating ${g.name}. It'll close by itself when it's done.`);
+    }
+  });
   $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast('Downloading update…'); } };
 
   // feature + game page buttons
@@ -1801,6 +1882,13 @@ function bindInput() {
     setTimeout(paintDlBar, 9100);
   });
   api.onBack(back);
+  (await api.updatingList()).forEach((a) => S.updating.add(a));
+  api.onUpdated((u) => {
+    const g = gameById(u.id);
+    if (g) S.updating.delete(g.appid);
+    toast(u.ok ? `${u.name} is up to date ✓` : `${u.name} updated, but Lumen couldn't close it`);
+    if (S.view === 'downloads') { $('#dlList').dataset.key = ''; renderDownloads(); }
+  });
   S.social = await api.social.get();
   paintFriendsBadge();
   api.social.onChange((v) => {

@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { parseVDF, get } = require('./vdf');
+const killer = require('./killer');
 
 // Linux Steam keeps its "registry" in a text file (native and Flatpak locations)
 const LINUX_REGISTRY = [
@@ -32,6 +33,24 @@ class Tracker extends EventEmitter {
     this.timer = null;
     this.fastUntil = 0;
     this.lastPersist = 0;
+    // Backup detection: games running from their folder even if Steam doesn't say so
+    // (e.g. Wallpaper Engine starting with Windows, or a game opened from its .exe)
+    this.games = () => [];
+    this.scanEvery = 10000;
+    this.lastScan = 0;
+    this.scanHit = null;
+  }
+
+  async processFallback() {
+    if (Date.now() - this.lastScan < this.scanEvery) return this.scanHit;
+    this.lastScan = Date.now();
+    try {
+      const found = await killer.runningIn(this.games());
+      // stick with the one we already saw if it's still running
+      const keep = found.find((g) => g.appid === this.scanHit);
+      this.scanHit = keep ? keep.appid : found.length ? found[0].appid : null;
+    } catch { this.scanHit = null; }
+    return this.scanHit;
   }
 
   save() { writeJSON('activity.json', this.data); }
@@ -56,12 +75,14 @@ class Tracker extends EventEmitter {
   poll() {
     if (process.platform === 'linux') return this.pollLinux();
     return new Promise((resolve) => {
-      execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { windowsHide: true }, (err, out) => {
+      execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { windowsHide: true }, async (err, out) => {
         let id = '0';
         if (!err) {
           const m = String(out).match(/RunningAppID\s+REG_DWORD\s+0x([0-9a-f]+)/i);
           if (m) id = String(parseInt(m[1], 16));
         }
+        if (id === '0') id = (await this.processFallback()) || '0';
+        else this.scanHit = null;
         this.update(id === '0' ? null : id);
         resolve();
       });
@@ -79,7 +100,9 @@ class Tracker extends EventEmitter {
         best = { mtime: st.mtimeMs, id: String(id || '0') };
       } catch { /* not there */ }
     }
-    const id = best ? best.id : '0';
+    let id = best ? best.id : '0';
+    if (id === '0') id = (await this.processFallback()) || '0';
+    else this.scanHit = null;
     this.update(id === '0' ? null : id);
   }
 

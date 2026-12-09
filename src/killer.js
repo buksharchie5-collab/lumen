@@ -50,6 +50,35 @@ async function listProcesses() {
   return out;
 }
 
+// Lighter scan used for "what's running" checks every few seconds
+async function listExes() {
+  if (IS_WIN) {
+    const { out } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-Process | Where-Object { $_.Path } | Select-Object Id,Path | ConvertTo-Json -Compress']);
+    try { let a = JSON.parse(out); if (!Array.isArray(a)) a = [a]; return a.map((p) => ({ pid: p.Id, exe: p.Path || '', cmd: '' })); } catch { return []; }
+  }
+  return listProcesses();
+}
+
+// Which of these game folders has something running in it? -> [{ appid, dir }]
+async function runningIn(games) {
+  const procs = await listExes();
+  const self = new Set([process.pid, process.ppid]);
+  const out = [];
+  for (const g of games) {
+    if (!g.dir) continue;
+    const want = norm(g.dir);
+    const hit = procs.some((p) => {
+      if (self.has(p.pid) || PROTECTED.test(p.exe)) return false;
+      const exe = IS_WIN ? p.exe.toLowerCase() : p.exe;
+      const cmd = IS_WIN ? '' : p.cmd;
+      return (exe && norm(exe).startsWith(want)) || (cmd && cmd.includes(want.slice(0, -1)));
+    });
+    if (hit) out.push(g);
+  }
+  return out;
+}
+
 const norm = (p) => {
   let s = path.resolve(String(p || ''));
   if (IS_WIN) s = s.toLowerCase();
@@ -130,4 +159,4 @@ async function endGame({ dir, exe, extraPids = [], graceMs = 6000 }) {
   return { ok: true, closed: pids.length, forced: true };
 }
 
-module.exports = { endGame, findGameProcesses, listProcesses };
+module.exports = { endGame, findGameProcesses, listProcesses, runningIn };

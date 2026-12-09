@@ -285,6 +285,30 @@ function launch(game) {
   return { ok: true, via };
 }
 
+/* ---------------- update without playing ---------------- */
+// Steam only installs a paused/queued update when the game is started. So: start it,
+// let Steam update first, and close the game the moment it actually opens.
+const updateOnly = new Map(); // appid -> expiry
+function updateGame(g) {
+  if (!g || g.source !== 'steam') return { ok: false, error: 'Only Steam games can be updated from Lumen' };
+  updateOnly.set(g.appid, Date.now() + 4 * 3600 * 1000);
+  steam.launch(steamInfo.path, g.appid, (u) => shell.openExternal(u));
+  tracker.boost(4 * 3600 * 1000);
+  return { ok: true };
+}
+async function onGameStarted(appid) {
+  const until = updateOnly.get(appid);
+  if (!until) return false;
+  updateOnly.delete(appid);
+  if (until < Date.now()) return false;
+  const g = library && library.games.find((x) => x.appid === appid && x.source === 'steam');
+  if (!g) return false;
+  const r = await killer.endGame({ dir: g.installDir, graceMs: 800 });
+  send('game:updated', { id: g.id, name: g.name, ok: r.ok });
+  if (r.ok) notify(`${g.name} is up to date`, 'Lumen closed it as soon as the update finished.');
+  return true;
+}
+
 /* ---------------- ending a game ---------------- */
 const COMMON_DIRS = () => [os.homedir(), path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'Documents'), 'C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', '/usr/bin', '/usr/local/bin', '/opt', '/']
   .map((d) => path.resolve(d).toLowerCase());
@@ -327,6 +351,8 @@ ipcMain.handle('library:get', async () => library || rescan());
 ipcMain.handle('library:rescan', async () => rescan());
 ipcMain.handle('game:launch', (_e, id) => launch(findGame(id)));
 ipcMain.handle('game:stop', (_e, id) => stopGame(findGame(id)));
+ipcMain.handle('game:update', (_e, id) => updateGame(findGame(id)));
+ipcMain.handle('game:updating', () => [...updateOnly.keys()]);
 ipcMain.handle('game:folder', (_e, id) => { const g = findGame(id); if (g && g.installDir) shell.openPath(g.installDir); });
 ipcMain.handle('game:store', (_e, id) => {
   const g = findGame(id);
@@ -536,6 +562,10 @@ app.whenReady().then(async () => {
   app.setAppUserModelId('uk.archie.lumen');
   tracker = new Tracker();
   dl = new Downloads();
+  tracker.games = () => (library ? library.games : [])
+    .filter((g) => g.installed && g.installDir && (g.source === 'steam' || g.source === 'epic'))
+    .map((g) => ({ appid: g.appid, dir: g.installDir }));
+  tracker.scanEvery = settings.lowEnd ? 30000 : 10000;
   social = new Social(() => settings);
   social.ctx = () => {
     const sum = tracker.summary();
@@ -565,7 +595,10 @@ app.whenReady().then(async () => {
   social.discover();
   setInterval(() => social.discover(), 3 * 3600 * 1000);
 
-  tracker.on('started', (d) => { send('game:running', d); social.poke(); refreshTrayMenu(); });
+  tracker.on('started', (d) => {
+    if (updateOnly.has(d.appid)) { onGameStarted(d.appid); return; } // don't announce a game we're about to close
+    send('game:running', d); social.poke(); refreshTrayMenu();
+  });
   tracker.on('stopped', (d) => {
     send('game:stopped', d);
     social.poke();

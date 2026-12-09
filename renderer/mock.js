@@ -31,6 +31,8 @@ if (!window.lumen) {
   const dls = () => [
     { appid: '2358720', name: 'Black Myth: Wukong', state: 'downloading', total: 1.3e11, done: 1.3e11 * dlp, progress: dlp, speed: 3.1e7, eta: Math.round((1.3e11 * (1 - dlp)) / 3.1e7), newInstall: true },
     { appid: '3527290', name: 'PEAK', state: 'paused', total: 4e8, done: 1e8, progress: 0.25, speed: 0, eta: null, newInstall: false },
+    { appid: '1145360', name: 'Hades', state: 'paused', total: 2.68e9, done: 6.7e6, progress: 0.0025, speed: 0, eta: null, newInstall: false },
+    { appid: '367520', name: 'Hollow Knight', state: 'queued', total: 1.97e8, done: 0, progress: 0, speed: 0, eta: null, newInstall: false },
     { appid: '730', name: 'Counter-Strike 2', state: 'queued', total: 9e8, done: 0, progress: 0, speed: 0, eta: null, newInstall: false },
   ];
   const listeners = {};
@@ -39,6 +41,7 @@ if (!window.lumen) {
   window.lumen = {
     getLibrary: async () => lib, rescan: async () => lib,
     launch: async (id) => { console.log('launch', id); setTimeout(() => (listeners.run || []).forEach((f) => f({ appid: id.split(':')[1], since: Date.now() })), 1500); return { ok: true }; },
+    updateGame: async () => ({ ok: true }), updatingList: async () => [], onUpdated: on('x'),
     stopGame: async () => { setTimeout(() => (listeners.stop || []).forEach((f) => f({ duration: 3600000 })), 400); return { ok: true, forced: false }; },
     openFolder: async () => {}, openStore: async () => {}, openProperties: async () => {}, uninstall: async () => {}, validate: async () => {}, openSteamDownloads: async () => {},
     addCustom: async () => null, renameCustom: async () => lib, removeCustom: async () => lib, setArt: async () => lib, resetArt: async () => lib, findArt: async () => ({ library: lib, match: 'Minecraft' }), pasteArt: async () => ({ ok: false, error: 'Nothing to paste' }), webArt: async () => {},
