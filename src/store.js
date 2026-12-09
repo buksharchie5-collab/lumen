@@ -38,6 +38,12 @@ const DEFAULTS = {
   minimizeOnLaunch: true,
   notifyDownloads: true,
   autoUpdate: true,
+  // friends
+  sharePlaying: true,
+  appearOffline: false,
+  notifyFriends: true,
+  notifyNudges: true,
+  friendsServer: '',
   hotkey: 'Control+Shift+L',
 };
 

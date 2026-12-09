@@ -24,6 +24,7 @@ const S = {
   setTab: 'performance',
   update: { state: 'idle' },
   info: { platform: 'win32', flatpak: false },
+  social: null,
 };
 
 /* =============== helpers =============== */
@@ -855,6 +856,15 @@ async function renderSettings() {
       row(`Lumen ${esc(u.version || '')}`, `<span class="upd-status" id="updStatus"><span class="dotc ${ucls}"></span>${esc(utxt)}</span>`, `<span id="updBtns" data-state="${esc(u.state || '')}" style="display:flex;gap:8px">${updateButtons(u)}</span>`),
       row('Update automatically', 'Downloads new versions in the background. They install when you restart Lumen or press Restart & update.', sw(S.settings.autoUpdate), { key: 'autoUpdate', locked: u.state === 'dev' }),
     ]);
+    if (S.social && S.social.available) {
+      html += group('Friends', [
+        row('Show what I\'m playing', 'Friends see the game you\'re in. Off: they just see you\'re online.', sw(S.settings.sharePlaying !== false), { key: 'sharePlaying' }),
+        row('Appear offline', 'Hide from friends completely while still using Lumen.', sw(S.settings.appearOffline), { key: 'appearOffline' }),
+        row('Notify me when friends start playing', 'A desktop notification with the game they launched.', sw(S.settings.notifyFriends !== false), { key: 'notifyFriends' }),
+        row('Nudge notifications', 'Pop-ups when a friend sends 🔥 👋 🎮 or 🏆.', sw(S.settings.notifyNudges !== false), { key: 'notifyNudges' }),
+        ...(S.social.signedIn ? [row('Delete my friends profile', 'Removes your profile, friends and nudges from the server.', '<button class="btn danger" id="btnDelSocial">Delete</button>')] : []),
+      ]);
+    }
     html += group('Startup & window', [
       row(S.info.platform === 'win32' ? 'Launch on Windows startup' : 'Launch when you log in', S.info.flatpak ? 'Not available in the Flatpak version. Add Lumen in your desktop\'s Startup Applications instead.' : 'Opens Lumen when you log in.', sw(s.launchOnStartup && !S.info.flatpak), { key: 'launchOnStartup', locked: S.info.flatpak }),
       row('Start minimised to tray', 'When it opens on startup, stay in the tray.', sw(s.startMinimized), { key: 'startMinimized', locked: !s.launchOnStartup }),
@@ -909,6 +919,12 @@ function bindSettings() {
     if (id === 'btnUpdInstall') installUpdate();
     if (id === 'btnRescan') { S.lib = await api.rescan(); S.captures = null; refreshAll(); toast(`Found ${S.lib.games.length} games`); renderSettings(); }
     if (id === 'btnSavePath') { await saveSetting({ steamPath: $('#steamPathInput').value.trim() }); toast('Steam folder saved'); renderSettings(); }
+    if (id === 'btnDelSocial') {
+      const b = t.closest('button');
+      if (!b.dataset.confirm) { b.dataset.confirm = '1'; b.textContent = 'Click again to delete'; return; }
+      const r = await api.social.remove_profile();
+      S.social = r.view || (await api.social.get()); paintFriendsBadge(); toast('Friends profile deleted'); return renderSettings();
+    }
     if (id === 'btnSaveSgdb') { await saveSetting({ sgdbKey: $('#sgdbInput').value.trim() }); toast($('#sgdbInput').value.trim() ? 'Key saved. Looking for missing covers…' : 'Key removed'); renderSettings(); }
     if (id === 'btnUnhide') { await saveSetting({ hidden: [] }); renderHome(); renderSettings(); }
     if (id === 'btnData') api.openDataFolder();
@@ -934,6 +950,192 @@ function bindSettings() {
     await saveSetting({ hotkey: acc });
     toast(`Hotkey set to ${acc.replace(/Control/g, 'Ctrl')}`);
   });
+}
+
+/* =============== FRIENDS =============== */
+const NUDGE_EMOJI = { fire: '🔥', wave: '👋', geton: '🎮', gg: '🏆' };
+const NUDGE_TIP = { fire: 'Send a fire', wave: 'Wave', geton: 'Tell them to get on', gg: 'Say GG' };
+function avatar(name, cls = '', status) {
+  return `<div class="av ${cls}" style="--h:${hue(name || '?')}">${esc((name || '?').slice(0, 1).toUpperCase())}${status ? `<span class="st ${status}"></span>` : ''}</div>`;
+}
+function friendStatusLine(f) {
+  if (f.game) return [`Playing ${f.game.name}${f.game.since ? ` · ${fmtDur((Date.now() - f.game.since) / 60000)}` : ''}`, 'playing'];
+  if (f.online) return [f.status === 'away' ? 'Away' : 'Online in Lumen', 'online'];
+  return [f.lastSeen ? `Last seen ${fmtAgo(f.lastSeen).toLowerCase()}` : 'Offline', ''];
+}
+const weekMins = (u, wk) => (u && u.weekId === wk ? u.weekMinutes || 0 : 0);
+
+function paintFriendsBadge() {
+  const v = S.social || {};
+  const b = $('#frBadge');
+  const n = (v.incoming || []).length;
+  b.hidden = !n; b.textContent = n;
+  $('#frDot').hidden = !!n || !(v.friends || []).some((f) => f.online);
+}
+
+async function renderFriends() {
+  const v = S.social || (S.social = await api.social.get());
+  const page = $('#friendsPage');
+  paintFriendsBadge();
+  if (!v.available) {
+    page.innerHTML = `<div class="fr-hero"><h2>Friends</h2><p>Friends aren't switched on yet. As soon as the friends server is set up, this tab turns on by itself. No update needed.</p></div>`;
+    return;
+  }
+  if (!v.signedIn) {
+    page.innerHTML = `<div class="fr-hero">
+      <div class="eyebrow">New</div>
+      <h2>Play with your friends</h2>
+      <p>Make a Lumen profile, share your code, and see what your friends are playing right now.</p>
+      <div class="fr-perks">
+        <div class="fr-perk" style="animation-delay:40ms"><b>🟢 Who's on</b>See who's online and what they're playing live, with a Play too button.</div>
+        <div class="fr-perk" style="animation-delay:90ms"><b>🏆 Weekly leaderboard</b>Who played the most this week. Resets every Monday.</div>
+        <div class="fr-perk" style="animation-delay:140ms"><b>🔥 Streaks</b>Play 10 minutes a day to keep your streak going.</div>
+        <div class="fr-perk" style="animation-delay:190ms"><b>🎮 Nudges</b>Tell a friend to get on with one click. It pops up on their PC.</div>
+      </div>
+      <div class="fr-join"><div class="field"><input id="frName" maxlength="24" placeholder="Pick a display name" value="${esc((S.lib && S.lib.user && S.lib.user.name) || '')}" spellcheck="false"/></div><button class="btn" id="frCreate">Create profile</button></div>
+      <p class="fine">Friends can see your display name, whether Lumen is open, the game you're playing and your hours this week. No email or password. Only people you accept can see any of it, and you can hide your game or appear offline in Settings → Friends.</p>
+    </div>`;
+    return;
+  }
+  const st = v.stats || {};
+  const wk = st.weekId;
+  const me = v.profile;
+  const friends = [...(v.friends || [])];
+  const myWeek = st.weekMinutes || 0;
+  const board = [{ id: me.id, name: me.name, mins: myWeek, me: true }, ...friends.map((f) => ({ id: f.id, name: f.name, mins: weekMins(f, wk) }))].sort((a, b) => b.mins - a.mins);
+  const myRank = board.findIndex((x) => x.me) + 1;
+  const delta = st.lastWeekMinutes ? Math.round(((myWeek - st.lastWeekMinutes) / st.lastWeekMinutes) * 100) : null;
+  const streakMsg = st.streak
+    ? (st.playedToday ? 'Played today. Come back tomorrow to keep it going.' : '<span class="warn">Play 10 minutes today to keep it going!</span>')
+    : 'Play 10 minutes today to start a streak.';
+  const leader = board[0];
+  const behind = !board[0].me && leader.mins > myWeek ? leader.mins - myWeek : 0;
+  const status = S.settings.appearOffline ? '' : S.running ? 'playing' : 'online';
+
+  let html = `<div class="page-head"><h1>Friends<span class="count">${friends.filter((f) => f.online).length ? `${friends.filter((f) => f.online).length} online` : ''}</span></h1>
+    <div class="toolbar"><button class="btn ghost" id="frRefresh">${icon('refresh')}Refresh</button></div></div>
+  <div class="fr-top">
+    <div class="fr-card me-card">${avatar(me.name, 'lg', status)}<div style="min-width:0">
+      <div class="nm">${esc(me.name)}<button id="frRename" title="Change name">${icon('edit', 15)}</button></div>
+      <div class="code-pill"><span id="frCode">${esc(me.code)}</span><button id="frCopy" title="Copy code">${icon('copy')}</button></div>
+      <div class="sub">${S.settings.appearOffline ? 'You appear offline' : 'Send your code to friends so they can add you'}</div></div></div>
+    <div class="fr-card streak-card ${st.streak >= 2 ? 'hot' : ''}"><span class="flame">🔥</span><small class="lbl">Daily streak</small><div class="big">${st.streak || 0} day${st.streak === 1 ? '' : 's'}</div><div class="sub">${streakMsg}</div></div>
+    <div class="fr-card"><small class="lbl">This week</small><div class="big">${fmtDur(myWeek)}</div><div class="sub">${friends.length ? `#${myRank} of ${board.length} friends` : 'Add friends to start a leaderboard'}${delta !== null ? ` · <span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}%</span> vs last week` : ''}${behind ? `<br/>${fmtDur(behind)} behind ${esc(leader.name)}` : ''}</div></div>
+  </div>
+  <div class="add-bar"><div class="field">${icon('userplus')}<input id="frAddCode" placeholder="Friend's code, e.g. LUMEN-7K2Q" maxlength="12" spellcheck="false"/></div><button class="btn" id="frAdd">Add friend</button>${v.error ? `<span class="muted" style="font-size:12px">⚠ ${esc(v.error)}</span>` : ''}</div>`;
+
+  if ((v.incoming || []).length || (v.outgoing || []).length) {
+    html += '<div class="fr-group"><h4>Requests</h4>';
+    (v.incoming || []).forEach((r, i) => { html += `<div class="req" style="animation-delay:${i * 40}ms">${avatar(r.name)}<div class="grow"><b>${esc(r.name)}</b> wants to be friends</div><button class="btn sm" data-fr-accept="${r.id}">Accept</button><button class="btn sm ghost" data-fr-decline="${r.id}">Decline</button></div>`; });
+    (v.outgoing || []).forEach((r) => { html += `<div class="req out">${avatar(r.name)}<div class="grow muted">Waiting for <b style="color:var(--fg-2)">${esc(r.name)}</b> to accept</div></div>`; });
+    html += '</div>';
+  }
+
+  const groups = [
+    ['Playing now', friends.filter((f) => f.game)],
+    ['Online', friends.filter((f) => f.online && !f.game)],
+    ['Offline', friends.filter((f) => !f.online).sort((a, b) => b.lastSeen - a.lastSeen)],
+  ];
+  let list = '';
+  let k = 0;
+  for (const [title, arr] of groups) {
+    if (!arr.length) continue;
+    list += `<div class="fr-group"><h4>${title} · ${arr.length}</h4>`;
+    for (const f of arr) {
+      const [line, cls] = friendStatusLine(f);
+      const owned = f.game && gameByAppid(f.game.appid);
+      const canPlay = owned && owned.installed && !isRunning(owned);
+      list += `<div class="friend ${f.online ? '' : 'offline'}" data-fid="${f.id}" style="animation-delay:${Math.min(k++ * 35, 300)}ms">${avatar(f.name, '', f.game ? 'playing' : f.online ? 'online' : '')}
+        <div class="grow"><div class="fn">${esc(f.name)}${weekMins(f, wk) || f.streak ? `<span class="stk">${f.streak ? `🔥${f.streak}` : ''}</span>` : ''}</div><div class="fs ${cls}">${esc(line)}</div></div>
+        <div class="acts">${canPlay ? `<button class="btn sm" data-play="${esc(owned.id)}">${icon('play')}Play too</button>` : ''}
+          ${['geton', 'fire', 'wave', 'gg'].map((n) => `<button class="nudge-btn" data-nudge="${n}" data-to="${f.id}" title="${NUDGE_TIP[n]}">${NUDGE_EMOJI[n]}</button>`).join('')}
+          <button class="more" data-fr-more="${f.id}" title="More">${icon('more')}</button></div></div>`;
+    }
+    list += '</div>';
+  }
+  if (!friends.length) list = `<div class="panel" style="text-align:center;padding:40px 20px"><div style="font-size:40px;margin-bottom:10px">👋</div><h3 style="margin:0 0 6px">No friends yet</h3><p class="muted" style="margin:0 0 16px;font-size:13px">Send your code <b style="color:var(--fg)">${esc(me.code)}</b> to a friend who has Lumen, or type theirs above.</p><button class="btn" id="frCopy2">${icon('copy')}Copy my code</button></div>`;
+
+  const medals = ['🥇', '🥈', '🥉'];
+  const maxM = Math.max(1, ...board.map((b) => b.mins));
+  const lb = board.slice(0, 10).map((b, i) => `<div class="lb-row ${b.me ? 'me' : ''}"><span class="rk ${i < 3 && b.mins ? 'm' : ''}">${i < 3 && b.mins ? medals[i] : i + 1}</span>${avatar(b.name)}<div class="grow"><div class="t">${esc(b.name)}${b.me ? ' (you)' : ''}</div><div class="meter"><i style="width:${(b.mins / maxM) * 100}%;animation-delay:${i * 60}ms;${b.me ? 'background:var(--accent)' : ''}"></i></div></div><span class="val">${fmtDur(b.mins)}</span></div>`).join('');
+
+  html += `<div class="fr-cols"><div>${list}</div><div class="panel"><div class="panel-head"><h3>This week's leaderboard</h3><small class="muted">resets Monday</small></div>${lb}</div></div>`;
+  page.innerHTML = html;
+}
+
+async function socialDo(promise, okMsg) {
+  const r = await promise;
+  if (!r || !r.ok) { toast((r && r.error) || 'Something went wrong', true); if (r && r.view) S.social = r.view; return null; }
+  if (r.view) S.social = r.view;
+  if (okMsg) toast(typeof okMsg === 'function' ? okMsg(r) : okMsg);
+  if (S.view === 'friends') renderFriends();
+  paintFriendsBadge();
+  return r;
+}
+
+function bindFriends() {
+  const page = $('#friendsPage');
+  page.addEventListener('click', async (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'frCreate') {
+      const name = $('#frName').value.trim();
+      if (name.length < 2) return toast('Pick a name with at least 2 characters', true);
+      t.disabled = true;
+      await socialDo(api.social.register(name), (r) => `Welcome, ${r.view.profile.name}! Your code is ${r.view.profile.code}`);
+      t.disabled = false;
+      return;
+    }
+    if (t.id === 'frCopy' || t.id === 'frCopy2') { await api.copy(S.social.profile.code); return toast(`Copied ${S.social.profile.code}`); }
+    if (t.id === 'frRename') { const n = await promptModal('Change your name', S.social.profile.name); if (n) socialDo(api.social.rename(n), 'Name updated'); return; }
+    if (t.id === 'frRefresh') { S.social = await api.social.refresh(); return renderFriends(); }
+    if (t.id === 'frAdd') return addFriendFromInput();
+    if (t.dataset.frAccept) return socialDo(api.social.respond(t.dataset.frAccept, true), 'Friend added 🎉');
+    if (t.dataset.frDecline) return socialDo(api.social.respond(t.dataset.frDecline, false));
+    if (t.dataset.nudge) {
+      const r = await api.social.nudge(t.dataset.to, t.dataset.nudge);
+      if (!r.ok) return toast(r.error, true);
+      t.classList.remove('sent'); void t.offsetWidth; t.classList.add('sent');
+      const f = (S.social.friends || []).find((x) => x.id === t.dataset.to);
+      return toast(`${NUDGE_EMOJI[t.dataset.nudge]} Sent to ${f ? f.name : 'your friend'}`);
+    }
+    if (t.dataset.frMore) {
+      const f = (S.social.friends || []).find((x) => x.id === t.dataset.frMore);
+      const r = t.getBoundingClientRect();
+      closeCtx();
+      const el = document.createElement('div');
+      el.className = 'ctx';
+      el.innerHTML = `<div class="ctx-title">${esc(f ? f.name : '')}</div><button data-c="remove">${icon('trash')}Remove friend</button><button data-c="block" class="danger">${icon('eyeoff')}Block</button>`;
+      document.body.appendChild(el);
+      el.style.left = `${Math.min(r.left - 180, innerWidth - 250)}px`;
+      el.style.top = `${Math.min(r.bottom + 6, innerHeight - 120)}px`;
+      el.onclick = (ev) => {
+        const b = ev.target.closest('button');
+        if (!b) return;
+        closeCtx();
+        if (b.dataset.c === 'remove') socialDo(api.social.remove(f.id), `Removed ${f.name}`);
+        if (b.dataset.c === 'block') socialDo(api.social.block(f.id), `Blocked ${f.name}. They can't add you again.`);
+      };
+      ctxEl = el;
+    }
+  });
+  page.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.target.id === 'frAddCode') { e.preventDefault(); addFriendFromInput(); }
+    if (e.target.id === 'frName') { e.preventDefault(); $('#frCreate').click(); }
+  });
+  page.addEventListener('input', (e) => {
+    if (e.target.id !== 'frAddCode') return;
+    let v = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    e.target.value = v;
+  });
+}
+async function addFriendFromInput() {
+  const inp = $('#frAddCode');
+  const code = inp.value.trim();
+  if (!code) return;
+  const r = await socialDo(api.social.add(code), (x) => (x.state === 'accepted' ? `You and ${x.name} are now friends 🎉` : `Request sent to ${x.name}`));
+  if (r) { const i = $('#frAddCode'); if (i) i.value = ''; }
 }
 
 /* =============== app updates =============== */
@@ -1236,6 +1438,7 @@ function setView(v, { push = true, backward = false } = {}) {
   onScroll(scrollerOf(v));
   if (v === 'home') { const f = gameById(S.featureId); if (f) setAmbient(f); }
   if (v === 'game') renderGame();
+  if (v === 'friends') { renderFriends(); api.social.refresh().then((x) => { S.social = x; if (S.view === 'friends') renderFriends(); }); }
   if (v === 'activity') renderActivity();
   if (v === 'captures') renderCaptures();
   if (v === 'downloads') { $('#dlList').dataset.ids = ''; renderDownloads(); }
@@ -1471,7 +1674,7 @@ function bindInput() {
     if (typing()) return;
     if ((e.altKey && e.key === 'ArrowLeft') || e.key === 'Backspace') { e.preventDefault(); return back(); }
     if (e.key === '/') { e.preventDefault(); return openPalette(); }
-    if (/^[1-5]$/.test(e.key) && !e.ctrlKey && !e.altKey) return setView(['home', 'activity', 'captures', 'downloads', 'settings'][Number(e.key) - 1]);
+    if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.altKey) return setView(['home', 'friends', 'activity', 'captures', 'downloads', 'settings'][Number(e.key) - 1]);
     const dirs = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
     if (dirs[e.key] && !e.altKey) { e.preventDefault(); return moveFocus(dirs[e.key]); }
     if (e.key === 'Enter') { if (activateFocused(e.shiftKey)) e.preventDefault(); return; }
@@ -1491,7 +1694,7 @@ function bindInput() {
 
   // Controller: D-pad/stick move, A select, X play, Y favourite, B back, LB/RB switch tabs, Start search
   let padRaf = null, lastMove = 0, held = 0, prevBtns = [];
-  const views = ['home', 'activity', 'captures', 'downloads', 'settings'];
+  const views = ['home', 'friends', 'activity', 'captures', 'downloads', 'settings'];
   const pollPad = () => {
     const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
     if (!pad) { padRaf = null; return; }
@@ -1538,6 +1741,7 @@ function bindInput() {
   applySettings();
   bindInput();
   bindSettings();
+  bindFriends();
   $('#splashStatus').textContent = 'Reading your Steam library…';
   S.lib = await api.getLibrary();
   setDownloads(await api.getDownloads());
@@ -1563,6 +1767,21 @@ function bindInput() {
     setTimeout(paintDlBar, 9100);
   });
   api.onBack(back);
+  S.social = await api.social.get();
+  paintFriendsBadge();
+  api.social.onChange((v) => {
+    S.social = v;
+    paintFriendsBadge();
+    // don't re-render while typing in the friends tab
+    if (S.view === 'friends' && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#friendsPage input'))) renderFriends();
+  });
+  api.social.onNudge((n) => {
+    toast(n.text);
+    const row = $(`.friend[data-fid="${n.from.id}"]`);
+    if (row) { row.classList.remove('bump'); void row.offsetWidth; row.classList.add('bump'); }
+  });
+  api.social.onEvent((ev) => { if (ev.type === 'playing' && S.view !== 'friends') toast(`${ev.friend.name} started playing ${ev.friend.game.name}`); });
+  api.onNavView((v) => setView(v));
   S.update = await api.updateStatus();
   paintUpdate();
   api.onUpdate((u) => {

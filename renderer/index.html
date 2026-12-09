@@ -41,6 +41,7 @@
 
   <nav class="rail" id="rail">
     <button data-view="home" class="active"><i data-icon="home"></i><span class="tip">Home</span></button>
+    <button data-view="friends"><i data-icon="users"></i><span class="tip">Friends</span><span class="badge" id="frBadge" hidden></span><span class="online-dot" id="frDot" hidden></span></button>
     <button data-view="activity"><i data-icon="activity"></i><span class="tip">Activity</span></button>
     <button data-view="captures"><i data-icon="image"></i><span class="tip">Captures</span></button>
     <button data-view="downloads"><i data-icon="download"></i><span class="tip">Downloads</span><span class="badge" id="dlBadge" hidden></span></button>
@@ -121,6 +122,11 @@
         </div>
         <div class="g-body" id="gameBody"></div>
       </div>
+    </section>
+
+    <!-- FRIENDS -->
+    <section class="view" id="view-friends">
+      <div class="scroller"><div class="page" id="friendsPage"></div></div>
     </section>
 
     <!-- ACTIVITY -->

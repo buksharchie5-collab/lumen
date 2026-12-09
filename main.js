@@ -13,6 +13,7 @@ const artwork = require('./src/artwork');
 const Tracker = require('./src/tracker');
 const Downloads = require('./src/downloads');
 const Updater = require('./src/updater');
+const Social = require('./src/social');
 
 let settings = store.loadSettings();
 if (settings.lowEnd && settings.disableGpu) app.disableHardwareAcceleration();
@@ -24,6 +25,7 @@ let tray = null;
 let tracker = null;
 let dl = null;
 let updater = null;
+let social = null;
 let quitting = false;
 let library = null;
 let steamInfo = { found: false, path: null, libraries: [] };
@@ -445,10 +447,34 @@ ipcMain.handle('settings:set', async (_e, patch) => {
   const needsRestart = before.disableGpu !== settings.disableGpu || (settings.disableGpu && before.lowEnd !== settings.lowEnd);
   const needsRescan = ['steamPath', 'includeEpic', 'onlineArt'].some((k) => patch[k] !== undefined);
   if (patch.onlineArt) fetchOnlineArt();
+  if (social && (patch.appearOffline !== undefined || patch.sharePlaying !== undefined || patch.friendsServer !== undefined)) social.start();
   if (patch.sgdbKey !== undefined) { artwork.forgetMisses(); fetchOnlineArt(); }
   if (patch.autoUpdate !== undefined && updater) updater.setAuto(settings.autoUpdate);
   return { settings, needsRestart, needsRescan };
 });
+
+/* ---------- friends ---------- */
+const NUDGE_TEXT = { fire: (n) => `🔥 ${n} sent you a fire`, wave: (n) => `👋 ${n} waved at you`, geton: (n) => `🎮 ${n} says get on!`, gg: (n) => `🏆 ${n} says GG` };
+function notify(title, body, onClick) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: iconPath, silent: false });
+  n.on('click', () => { showWindow(); if (onClick) onClick(); });
+  n.show();
+}
+const socialCall = (fn) => async (...args) => {
+  try { return { ok: true, ...(await fn(...args)) }; } catch (e) { return { ok: false, error: e.message, view: social.view() }; }
+};
+ipcMain.handle('social:get', () => social.view());
+ipcMain.handle('social:refresh', () => social.beat());
+ipcMain.handle('social:register', socialCall(async (_e, name) => ({ view: await social.register(name) })));
+ipcMain.handle('social:rename', socialCall(async (_e, name) => ({ view: await social.rename(name) })));
+ipcMain.handle('social:add', socialCall(async (_e, code) => { const r = await social.addFriend(code); return { state: r.state, name: r.name, view: social.view() }; }));
+ipcMain.handle('social:respond', socialCall(async (_e, id, accept) => ({ view: await social.respond(id, accept) })));
+ipcMain.handle('social:remove', socialCall(async (_e, id) => ({ view: await social.remove(id) })));
+ipcMain.handle('social:block', socialCall(async (_e, id) => ({ view: await social.block(id) })));
+ipcMain.handle('social:nudge', socialCall(async (_e, to, kind) => social.nudge(to, kind)));
+ipcMain.handle('social:delete', socialCall(async () => ({ view: await social.deleteProfile() })));
+ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 
 ipcMain.handle('activity:get', () => tracker.summary());
 ipcMain.handle('activity:reset', () => { tracker.reset(); return tracker.summary(); });
@@ -486,9 +512,39 @@ app.whenReady().then(async () => {
   app.setAppUserModelId('uk.archie.lumen');
   tracker = new Tracker();
   dl = new Downloads();
-  tracker.on('started', (d) => send('game:running', d));
+  social = new Social(() => settings);
+  social.ctx = () => {
+    const sum = tracker.summary();
+    const r = tracker.running;
+    let running = null;
+    if (r) {
+      const g = library && library.games.find((x) => x.appid === r);
+      running = { name: g ? g.name : 'a game', appid: r, source: g ? g.source : 'steam', since: sum.runningSince || Date.now() };
+    }
+    return { running, sessions: sum.sessions };
+  };
+  social.on('change', (v) => send('social:changed', v));
+  social.on('nudge', (n) => {
+    const text = (NUDGE_TEXT[n.kind] || NUDGE_TEXT.wave)(n.from.name);
+    send('social:nudge', { ...n, text });
+    if (settings.notifyNudges !== false) notify('Lumen', text, () => send('nav:view', 'friends'));
+  });
+  social.on('friendPlaying', (f) => {
+    send('social:event', { type: 'playing', friend: f });
+    if (settings.notifyFriends !== false) notify(`${f.name} started playing`, f.game.name, () => send('nav:view', 'friends'));
+  });
+  social.on('request', (r) => {
+    send('social:event', { type: 'request', friend: r });
+    notify('Friend request', `${r.name} wants to be friends on Lumen`, () => send('nav:view', 'friends'));
+  });
+  social.start();
+  social.discover();
+  setInterval(() => social.discover(), 3 * 3600 * 1000);
+
+  tracker.on('started', (d) => { send('game:running', d); social.poke(); });
   tracker.on('stopped', (d) => {
     send('game:stopped', d);
+    social.poke();
     // Steam updates playtime after a session; refresh shortly after
     setTimeout(() => rescan().then((lib) => send('library:updated', lib)), 4000);
   });

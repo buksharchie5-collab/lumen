@@ -25,6 +25,17 @@ The Flatpak needs Flathub set up (`flatpak remote-add --if-not-exists flathub ht
 
 Updates install themselves (Lumen asks for your password when one is ready).
 
+## Friends server (one-time setup)
+
+The Friends tab talks to a tiny free Cloudflare Worker in `server/`.
+
+1. Cloudflare dashboard → **My Profile → API Tokens → Create Token** → use the **Edit Cloudflare Workers** template, then **+ Add more**: Account → **D1** → **Edit**. Create it and copy the token.
+2. Copy your **Account ID** (Workers & Pages overview, right side).
+3. In this repo: **Settings → Secrets and variables → Actions → New repository secret**: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. **Actions → Friends server → Run workflow**.
+
+It creates the database, deploys the server and publishes its address in `friends.json`. Every installed Lumen picks that up within a few hours (or on restart) and the Friends tab switches on.
+
 ## Shipping an update
 
 1. Make your changes.

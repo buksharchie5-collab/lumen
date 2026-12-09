@@ -1,7 +1,7 @@
 {
   "name": "lumen-launcher",
   "productName": "Lumen",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "A clean, fast game launcher for your Steam, Epic and other games.",
   "main": "main.js",
   "author": {

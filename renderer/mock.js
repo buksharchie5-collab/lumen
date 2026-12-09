@@ -25,7 +25,7 @@ if (!window.lumen) {
     const g = games[Math.floor(Math.random() * 6)];
     sessions.push({ appid: g.appid, start, end: start + (20 + Math.random() * 200) * 60000 });
   }
-  let settings = { lowEnd: false, noBlur: false, noAnimations: false, noAmbient: false, lowResArt: false, smoothScroll: true, disableGpu: false, statsInterval: 2000, accent: 'mono', glass: 'normal', cardSize: 'm', showClock: true, steamPath: '', includeEpic: true, hideUninstalled: true, onlineArt: true, sgdbKey: '', favorites: ['steam:3527290', 'steam:1145360'], hidden: [], customGames: [{ id: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe' }], customArt: {}, launchOnStartup: false, startMinimized: false, closeToTray: true, minimizeOnLaunch: true, notifyDownloads: true, autoUpdate: true, hotkey: 'Control+Shift+L' };
+  let settings = { lowEnd: false, noBlur: false, noAnimations: false, noAmbient: false, lowResArt: false, smoothScroll: true, disableGpu: false, statsInterval: 2000, accent: 'mono', glass: 'normal', cardSize: 'm', showClock: true, steamPath: '', includeEpic: true, hideUninstalled: true, onlineArt: true, sgdbKey: '', favorites: ['steam:3527290', 'steam:1145360'], hidden: [], customGames: [{ id: 'custom:abc', name: 'Minecraft Launcher', exe: 'C:\\Games\\Minecraft\\MinecraftLauncher.exe' }], customArt: {}, launchOnStartup: false, startMinimized: false, closeToTray: true, minimizeOnLaunch: true, notifyDownloads: true, autoUpdate: true, sharePlaying: true, appearOffline: false, notifyFriends: true, notifyNudges: true, hotkey: 'Control+Shift+L' };
   const lib = { games, steam: { found: true, path: 'C:\\Program Files (x86)\\Steam', libraries: ['C:\\Program Files (x86)\\Steam', 'D:\\SteamLibrary'], count: 13 }, epic: { found: true, path: '', count: 1 }, custom: { count: 1 }, user: { name: 'Archie', avatar: null } };
   let dlp = 0.41;
   const dls = () => [
@@ -51,6 +51,21 @@ if (!window.lumen) {
     openDataFolder: async () => {}, restart: async () => {}, info: async () => ({ version: '2.2.0', platform: 'win32', flatpak: false }),
     updateStatus: async () => ({ state: 'ready', version: '2.1.0', next: '2.1.1', notes: 'Bug fixes' }), checkUpdate: async () => ({ state: 'latest', version: '2.1.0', checkedAt: Date.now() }), downloadUpdate: async () => {}, installUpdate: async () => true, onUpdate: on('x'),
     minimize() {}, maximize() {}, close() {},
+    social: (() => {
+      const wk = '2026-W50';
+      let v = { available: true, signedIn: true, profile: { id: 'me', code: 'LUMEN-NFV8', name: 'Archie' }, error: null,
+        stats: { weekId: wk, weekMinutes: 412, lastWeekMinutes: 380, streak: 4, playedToday: false },
+        friends: [
+          { id: 'a1', name: 'Ollie', online: true, status: 'playing', game: { name: 'Rust', appid: '252490', source: 'steam', since: Date.now() - 42 * 60000 }, weekId: wk, weekMinutes: 655, streak: 9, lastSeen: Date.now() },
+          { id: 'a2', name: 'Maya', online: true, status: 'online', game: null, weekId: wk, weekMinutes: 230, streak: 2, lastSeen: Date.now() },
+          { id: 'a3', name: 'Jayden', online: false, status: 'offline', game: null, weekId: wk, weekMinutes: 95, streak: 0, lastSeen: Date.now() - 5 * 3600000 },
+          { id: 'a4', name: 'Sam', online: false, status: 'offline', game: null, weekId: '2026-W49', weekMinutes: 900, streak: 0, lastSeen: Date.now() - 4 * 86400000 },
+        ],
+        incoming: [{ id: 'r1', name: 'Leo', code: 'LUMEN-Q7XP' }], outgoing: [{ id: 'r2', name: 'Ava', code: 'LUMEN-KK3M' }], nudges: [] };
+      const ok = (extra) => async () => ({ ok: true, view: v, ...extra });
+      return { get: async () => v, refresh: async () => v, register: ok(), rename: ok(), add: ok({ state: 'pending', name: 'Leo' }), respond: ok(), remove: ok(), block: ok(), nudge: async () => ({ ok: true }), remove_profile: ok(), onChange: on('x'), onNudge: on('x'), onEvent: on('x') };
+    })(),
+    copy: async () => true, onNavView: on('x'),
     onWinState: on('x'), onLibrary: on('x'), onRunning: on('run'), onStopped: on('stop'), onDownloads: on('dl'), onDownloadDone: on('x'), onBack: on('x'), onToast: on('x'),
   };
 }

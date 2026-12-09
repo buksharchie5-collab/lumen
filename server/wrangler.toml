@@ -1,0 +1,10 @@
+# The deploy workflow fills in database_id automatically.
+name = "lumen-friends"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lumen-friends"
+database_id = "REPLACED_BY_DEPLOY"
