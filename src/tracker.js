@@ -10,6 +10,7 @@ const killer = require('./killer');
 
 // Linux Steam keeps its "registry" in a text file (native and Flatpak locations)
 const LINUX_REGISTRY = [
+  path.join(os.homedir(), 'Library', 'Application Support', 'Steam', 'registry.vdf'), // macOS
   path.join(os.homedir(), '.steam', 'registry.vdf'),
   path.join(os.homedir(), '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'registry.vdf'),
 ];
@@ -57,7 +58,7 @@ class Tracker extends EventEmitter {
   save() { writeJSON('activity.json', this.data); }
 
   start() {
-    if (process.platform !== 'win32' && process.platform !== 'linux') return;
+    if (!['win32', 'linux', 'darwin'].includes(process.platform)) return;
     clearTimeout(this.timer);
     const gen = (this.gen = (this.gen || 0) + 1);
     const tick = () => this.poll().finally(() => {
@@ -74,7 +75,7 @@ class Tracker extends EventEmitter {
   }
 
   poll() {
-    if (process.platform === 'linux') return this.pollLinux();
+    if (process.platform !== 'win32') return this.pollLinux(); // Linux + macOS read registry.vdf
     return new Promise((resolve) => {
       execFile('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { windowsHide: true }, async (err, out) => {
         let id = '0';

@@ -38,6 +38,7 @@ class Boost {
 
   /* ---- power ---- */
   async setPower() {
+    if (process.platform === 'darwin') return { ok: false, label: null }; // macOS manages this itself
     if (IS_WIN) {
       const cur = (await run('powercfg', ['/getactivescheme'])).out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       const list = (await run('powercfg', ['/list'])).out.toLowerCase();

@@ -264,7 +264,7 @@ function addTile() {
   const b = document.createElement('button');
   b.className = 'add-tile reveal';
   b.dataset.act = 'add-game';
-  b.innerHTML = `${icon('plus', 28)}Add a game<small class="muted" style="font-weight:500;font-size:11.5px">${S.info.platform === 'win32' ? 'any .exe' : 'any program'}</small>`;
+  b.innerHTML = `${icon('plus', 28)}Add a game<small class="muted" style="font-weight:500;font-size:11.5px">${S.info.platform === 'win32' ? 'any .exe' : S.info.platform === 'darwin' ? 'any Mac app' : 'any program'}</small>`;
   return b;
 }
 
@@ -920,6 +920,7 @@ const group = (title, rows) => `<div class="set-group">${title ? `<h4>${title}</
 
 async function renderSettings() {
   const s = S.settings, le = !!s.lowEnd, body = $('#setBody');
+  if (S.setTab === 'performance' && S.info.platform === 'darwin' && S.metalHud === undefined) { S.metalHud = false; api.metalHud().then((r) => { S.metalHud = !!(r && r.on); if (S.view === 'settings' && S.setTab === 'performance') renderSettings(); }); }
   if (S.setTab === 'library' && !S.steamctl) { S.steamctl = { state: '…' }; api.steamctlStatus().then((st) => { S.steamctl = st; if (S.view === 'settings' && S.setTab === 'library') renderSettings(); }); }
   const tabs = $('#setTabs');
   if (!$('.pill-ind', tabs)) tabs.insertAdjacentHTML('afterbegin', '<span class="pill-ind"></span>');
@@ -939,18 +940,25 @@ async function renderSettings() {
     const bst = S.boost || {};
     html += group('Game boost', [
       row('Boost games', 'Gets things out of your game\'s way while it runs, then puts them back when you stop. It won\'t add FPS on its own on a fast PC, but it cuts stutter and helps laptops and weaker PCs most.', sw(s.boost), { key: 'boost' }),
-      row('High performance power plan', 'Stops Windows lowering your CPU speed to save power while you play.', sw(s.boostPower !== false), { key: 'boostPower', locked: !s.boost }),
+      ...(S.info.platform === 'darwin' ? [row('On Mac', 'macOS doesn\'t let apps change power settings or game priority, so Boost moves Lumen out of the way and pauses Steam downloads.', '')]
+        : [row('High performance power plan', S.info.platform === 'win32' ? 'Stops Windows lowering your CPU speed to save power while you play.' : 'Switches to the performance power profile while you play.', sw(s.boostPower !== false), { key: 'boostPower', locked: !s.boost })]),
       ...(S.info.platform === 'win32' ? [row('High priority for the game', 'Windows gives the game CPU time before background apps. Some anti-cheat games don\'t allow this.', sw(s.boostPriority !== false), { key: 'boostPriority', locked: !s.boost })] : []),
       row('Pause Steam downloads while playing', 'Frees your internet and disk. Needs Steam control (Settings → Library).', sw(s.boostDownloads !== false), { key: 'boostDownloads', locked: !s.boost }),
       ...(bst.active ? [row(`Boosting ${esc(bst.active.name)} now`, bst.active.steps.map((x) => `${x.ok ? '✓' : '✗'} ${esc(x.text)}`).join('<br/>'), '')] : []),
     ]);
     const fst = S.fps || {};
     const fpsOk = fst.platform === 'win32' || S.info.platform === 'win32';
-    const fpsNote = !fpsOk ? 'Not available on Linux yet. MangoHud does this well on Linux.'
+    const fpsNote = !fpsOk && S.info.platform === 'darwin' ? 'Lumen\'s counter is Windows only. On Mac, use Apple\'s own performance overlay below.'
+      : !fpsOk ? 'Not available on Linux yet. MangoHud does this well on Linux.'
       : fst.status === 'missing' ? 'The FPS reader isn\'t in this build. It comes with the next update.'
       : fst.status === 'needs-permission' ? '<span style="color:var(--warn)">Windows needs to give Lumen permission once.</span>'
       : 'A small counter in the corner of your screen while you play. Toggle it any time with Ctrl+Shift+F. It reads frame timings from Windows, so nothing touches the game (safe with anti-cheat).';
-    html += group('FPS counter', [
+    if (S.info.platform === 'darwin') {
+      html += group('FPS on Mac', [
+        row('Apple\'s Metal performance overlay', 'Shows FPS and frame time in the top corner of Metal games (most Mac games). It\'s Apple\'s own overlay, so it looks like Apple\'s, not Lumen\'s. Restart the game after switching it on.', sw(!!S.metalHud), { key: '__metalhud' }),
+      ]);
+    }
+    if (S.info.platform !== 'darwin') html += group('FPS counter', [
       row('Show FPS counter', fpsNote, `${fst.status === 'needs-permission' ? '<button class="btn" id="btnFpsPerm">Give permission</button>' : ''}${sw(s.fpsCounter && fpsOk)}`, { key: 'fpsCounter', locked: !fpsOk }),
       row('Position', 'Which corner of your screen.', seg('fpsCorner', [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']], s.fpsCorner || 'top-left'), { locked: !s.fpsCounter || !fpsOk }),
       row('Size', '', seg('fpsSize', [['s', 'Small'], ['m', 'Normal']], s.fpsSize || 'm'), { locked: !s.fpsCounter || !fpsOk }),
@@ -981,7 +989,7 @@ async function renderSettings() {
     const customs = (s.customGames || []);
     html += group('Other games', [
       ...customs.map((c) => row(esc(c.name), `<code>${esc(c.exe)}</code>`, `<button class="btn ghost" data-crename="${esc(c.id)}">${icon('edit')}Rename</button><button class="btn danger" data-cremove="${esc(c.id)}">Remove</button>`)),
-      row('Add a game', S.info.platform === 'win32' ? 'Any .exe or shortcut: Minecraft, Battle.net, emulators, anything. Lumen finds a cover automatically.' : 'Any program, AppImage, script or .desktop shortcut. Lumen finds a cover automatically.', `<button class="btn" data-act="add-game">${icon('plus')}Add game</button>`),
+      row('Add a game', S.info.platform === 'win32' ? 'Any .exe or shortcut: Minecraft, Battle.net, emulators, anything. Lumen finds a cover automatically.' : S.info.platform === 'darwin' ? 'Any Mac app: Minecraft, emulators, anything in Applications. Lumen finds a cover automatically.' : 'Any program, AppImage, script or .desktop shortcut. Lumen finds a cover automatically.', `<button class="btn" data-act="add-game">${icon('plus')}Add game</button>`),
     ]);
     const ctlState = (S.steamctl || {}).state;
     const ctlText = { ready: '<span class="up">● On and connected</span>', restart: '<span style="color:var(--warn)">● On. Restart Steam once to finish.</span>', off: 'Off', unsupported: 'Your Steam version doesn\'t support this', nosteam: 'Steam not found' }[ctlState] || '…';
@@ -1006,7 +1014,9 @@ async function renderSettings() {
     const [ucls, utxt] = updateText(u);
     html += group('Updates', [
       row(`Lumen ${esc(u.version || '')}`, `<span class="upd-status" id="updStatus"><span class="dotc ${ucls}"></span>${esc(utxt)}</span>`, `<span id="updBtns" data-state="${esc(u.state || '')}" style="display:flex;gap:8px">${updateButtons(u)}</span>`),
-      row('Update automatically', 'Downloads new versions in the background. They install when you restart Lumen or press Restart & update.', sw(S.settings.autoUpdate), { key: 'autoUpdate', locked: u.state === 'dev' }),
+      u.manual
+        ? row('Updates on Mac', 'Apple only lets signed apps update themselves, and signing needs a paid Apple Developer account. Lumen still checks for you and opens the download page when there\'s a new version.', '')
+        : row('Update automatically', 'Downloads new versions in the background. They install when you restart Lumen or press Restart & update.', sw(S.settings.autoUpdate), { key: 'autoUpdate', locked: u.state === 'dev' }),
     ]);
     if (S.social && S.social.available) {
       html += group('Friends', [
@@ -1018,9 +1028,9 @@ async function renderSettings() {
       ]);
     }
     html += group('Startup & window', [
-      row(S.info.platform === 'win32' ? 'Launch on Windows startup' : 'Launch when you log in', S.info.flatpak ? 'Not available in the Flatpak version. Add Lumen in your desktop\'s Startup Applications instead.' : 'Opens Lumen when you log in.', sw(s.launchOnStartup && !S.info.flatpak), { key: 'launchOnStartup', locked: S.info.flatpak }),
+      row(S.info.platform === 'win32' ? 'Launch on Windows startup' : S.info.platform === 'darwin' ? 'Open at login' : 'Launch when you log in', S.info.flatpak ? 'Not available in the Flatpak version. Add Lumen in your desktop\'s Startup Applications instead.' : 'Opens Lumen when you log in.', sw(s.launchOnStartup && !S.info.flatpak), { key: 'launchOnStartup', locked: S.info.flatpak }),
       row('Start minimised to tray', 'When it opens on startup, stay in the tray.', sw(s.startMinimized), { key: 'startMinimized', locked: !s.launchOnStartup }),
-      row('Close to tray', 'The X hides Lumen instead of quitting, so playtime and downloads keep tracking.', sw(s.closeToTray), { key: 'closeToTray' }),
+      row(S.info.platform === 'darwin' ? 'Keep running in the menu bar' : 'Close to tray', S.info.platform === 'darwin' ? 'Closing the window keeps Lumen in the menu bar, so playtime and downloads keep tracking. Quit with ⌘Q.' : 'The X hides Lumen instead of quitting, so playtime and downloads keep tracking.', sw(s.closeToTray), { key: 'closeToTray' }),
       row('Minimise when a game starts', 'Gets out of the way after you hit Play.', sw(s.minimizeOnLaunch), { key: 'minimizeOnLaunch' }),
       row('Break reminder', 'A gentle notification when you\'ve been playing a while.', seg('playReminder', [[0, 'Off'], [60, '1h'], [120, '2h'], [180, '3h']], S.settings.playReminder || 0)),
       row('Download notifications', 'A desktop notification when a download or update finishes.', sw(s.notifyDownloads), { key: 'notifyDownloads' }),
@@ -1038,6 +1048,13 @@ function bindSettings() {
   $('#setBody').addEventListener('click', async (e) => {
     const t = e.target;
     const keyEl = t.closest('[data-key]');
+    if (keyEl && keyEl.dataset.key === '__metalhud' && t.closest('.switch')) {
+      const r = await api.metalHud(!S.metalHud);
+      if (!r.ok) return toast('macOS didn\'t accept that setting', true);
+      S.metalHud = r.on;
+      toast(r.on ? 'Metal overlay on. Restart your game to see it.' : 'Metal overlay off');
+      return renderSettings();
+    }
     if (keyEl && keyEl.dataset.key === '__steamctl' && t.closest('.switch')) {
       const on = !['ready', 'restart'].includes((S.steamctl || {}).state);
       const r = await api.steamctlEnable(on);
@@ -1444,7 +1461,7 @@ function updateText(u) {
     case 'dev': return ['', 'Running from source, updates are off'];
     case 'checking': return ['busy', 'Checking for updates…'];
     case 'latest': return ['ok', `You're on the latest version${u.checkedAt ? ` · checked ${fmtAgo(u.checkedAt).toLowerCase()}` : ''}`];
-    case 'available': return ['busy', `Version ${u.next} is available`];
+    case 'available': return ['busy', u.manual ? `Version ${u.next} is out. Mac updates are installed from the download page.` : `Version ${u.next} is available`];
     case 'downloading': return ['busy', `Downloading ${u.next || 'update'}… ${u.percent || 0}%`];
     case 'ready': return ['ready', `Version ${u.next} is ready. Restart Lumen to install it.`];
     case 'error': return ['err', `Couldn't check for updates${u.message ? `: ${u.message}` : ''}`];
@@ -1460,7 +1477,7 @@ function paintUpdate() {
   const chip = $('#updateChip');
   chip.hidden = !(u.state === 'ready' || u.state === 'available');
   chip.classList.toggle('soft', u.state === 'available');
-  $('#updateChipText').textContent = u.state === 'ready' ? `Update ready · Restart` : `Update ${u.next || ''} available`;
+  $('#updateChipText').textContent = u.state === 'ready' ? 'Restart to update' : u.manual ? `Get Lumen ${u.next || ''}` : `Update ${u.next || ''} available`;
   chip.title = u.notes || '';
   if (S.view === 'settings' && S.setTab === 'system') {
     const st = $('#updStatus');
@@ -1475,7 +1492,7 @@ function paintUpdate() {
 function updateButtons(u) {
   if (u.state === 'dev') return '';
   if (u.state === 'ready') return '<button class="btn" id="btnUpdInstall">Restart & update</button>';
-  if (u.state === 'available') return '<button class="btn" id="btnUpdDownload">Download</button>';
+  if (u.state === 'available') return `<button class="btn" id="btnUpdDownload">${u.manual ? 'Open download page' : 'Download'}</button>`;
   if (u.state === 'checking' || u.state === 'downloading') return '';
   return `<button class="btn ghost" id="btnUpdCheck">${icon('refresh')}Check now</button>`;
 }
@@ -1484,7 +1501,7 @@ async function manualUpdateCheck() {
   if (u.state === 'dev') return toast('Updates only work in the installed version of Lumen');
   if (u.state === 'ready') return installUpdate();
   if (u.state === 'downloading') return toast(`Downloading Lumen ${u.next}… ${u.percent || 0}%`);
-  if (u.state === 'available') { api.downloadUpdate(); return toast(`Downloading Lumen ${u.next}…`); }
+  if (u.state === 'available') { api.downloadUpdate(); return toast(u.manual ? 'Opening the download page' : `Downloading Lumen ${u.next}…`); }
   S.update = { ...u, state: 'checking' };
   paintUpdate();
   toast('Checking for updates…');
@@ -1493,7 +1510,7 @@ async function manualUpdateCheck() {
   paintUpdate();
   if (r.state === 'latest') toast(`You're on the latest version (${r.version}) ✓`);
   else if (r.state === 'downloading') toast(`Found Lumen ${r.next}. Downloading it now…`);
-  else if (r.state === 'available') toast(`Lumen ${r.next} is available. Click the version again to download it.`);
+  else if (r.state === 'available') toast(r.manual ? `Lumen ${r.next} is out. Click the version again to open the download page.` : `Lumen ${r.next} is available. Click the version again to download it.`);
   else if (r.state === 'ready') toast(`Lumen ${r.next} is ready. Click the version to restart.`);
   else if (r.state === 'error') toast(`Couldn't check for updates${r.message ? `: ${r.message}` : ''}`, true);
 }
@@ -2009,7 +2026,7 @@ function bindInput() {
   });
   $('#boostChip').onclick = toggleBoost;
   $('#verBtn').onclick = (e) => { e.stopPropagation(); manualUpdateCheck(); };
-  $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast('Downloading update…'); } };
+  $('#updateChip').onclick = () => { if (S.update.state === 'ready') installUpdate(); else if (S.update.state === 'available') { api.downloadUpdate(); toast(S.update.manual ? 'Opening the download page' : 'Downloading update…'); } };
 
   // feature + game page buttons
   $('#featurePlay').onclick = () => play(gameById(S.featureId));
@@ -2175,6 +2192,7 @@ window.addEventListener('focus', () => document.body.classList.remove('idle'));
   S.settings = await api.getSettings();
   S.info = await api.info();
   document.body.classList.add(`os-${S.info.platform}`);
+  if (S.info.platform === 'darwin') $$('kbd').forEach((k) => { k.textContent = k.textContent.replace(/^Ctrl K$/, '⌘K'); });
   applySettings();
   bindInput();
   bindSettings();

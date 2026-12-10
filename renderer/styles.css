@@ -757,3 +757,8 @@ body.idle *, body.idle *::before, body.idle *::after { animation-play-state: pau
 .sf-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 10px; z-index: 1; }
 .sf-av .st { position: absolute; z-index: 2; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: #52525b; box-shadow: 0 0 0 3px #141417; }
 .sf-av .st.online { background: var(--ok); } .sf-av .st.playing { background: var(--dl); }
+
+/* macOS: native traffic-light buttons on the left, no Lumen window buttons */
+body.os-darwin .winctl { display: none; }
+body.os-darwin .titlebar { padding-left: 88px; padding-right: 14px; }
+body.os-darwin .brand { width: auto; margin-right: 6px; }

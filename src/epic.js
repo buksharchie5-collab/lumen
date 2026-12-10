@@ -2,7 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const epicData = () => path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data');
+const os = require('os');
+const epicData = () => (process.platform === 'darwin'
+  ? path.join(os.homedir(), 'Library', 'Application Support', 'Epic', 'EpicGamesLauncher', 'Data')
+  : path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data'));
 
 // The Epic launcher keeps a base64-encoded JSON catalog of everything you own,
 // including the official artwork URLs (tall box art, wide art, logo).

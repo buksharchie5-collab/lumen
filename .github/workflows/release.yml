@@ -2,6 +2,7 @@
 # package.json changes. Installed copies of Lumen see it and update themselves.
 #   Windows: Lumen-Setup-x.y.z.exe (auto-updates)
 #   Linux:   AppImage (auto-updates), .rpm for Fedora (auto-updates), .flatpak
+#   Mac:     Lumen-x.y.z-mac.dmg (Intel + Apple Silicon; checks for updates, manual install)
 name: Release
 
 on:
@@ -132,3 +133,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEBUG: "@malept/flatpak-bundler"
         run: npx electron-builder --linux flatpak --x64 --publish always
+
+  mac:
+    needs: [check, windows]
+    if: needs.check.outputs.exists == 'false'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Bake in friends server address
+        run: echo '{"friendsServer":"${{ needs.check.outputs.friends }}"}' > src/config.json
+      - name: Build and publish (Mac, Intel + Apple Silicon)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --mac --universal --publish always

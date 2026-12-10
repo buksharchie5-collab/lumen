@@ -61,6 +61,7 @@ if (!window.lumen) {
       { id64: '76561197971489072', code: '11223344', name: 'Maya', avatar: null, state: 1, game: null },
       { id64: '76561197971489073', code: '11223345', name: 'Jayden', avatar: null, state: 0, game: null, lastSeen: Date.now() - 7200000 } ] }),
     steamFriendAdd: async (t) => (/^\d+$/.test(t) ? { ok: true } : { ok: false, error: 'That doesn\'t look like a Steam friend code or profile link' }), steamFriendOpen: async () => true,
+    metalHud: async (on) => ({ ok: true, on: on === undefined ? false : !!on }),
     minimize() {}, maximize() {}, close() {},
     social: (() => {
       const wk = '2026-W50';

@@ -52,6 +52,7 @@ let scanning = null;
 const iconPath = path.join(__dirname, 'build', 'icon.png');
 const IS_WIN = process.platform === 'win32';
 const IS_LINUX = process.platform === 'linux';
+const IS_MAC = process.platform === 'darwin';
 const IS_FLATPAK = !!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info');
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 const fileUrl = (p) => pathToFileURL(p).href;
@@ -63,7 +64,8 @@ function createWindow() {
     height: 900,
     minWidth: 1040,
     minHeight: 660,
-    frame: false,
+    // macOS keeps its own traffic-light buttons; Windows/Linux use Lumen's
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 } } : { frame: false }),
     show: false,
     backgroundColor: '#09090b',
     icon: iconPath,
@@ -79,7 +81,8 @@ function createWindow() {
   win.removeMenu();
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => {
-    const hiddenStart = settings.startMinimized && process.argv.includes('--autostart');
+    const atLogin = process.argv.includes('--autostart') || (IS_MAC && app.getLoginItemSettings().wasOpenedAtLogin);
+    const hiddenStart = settings.startMinimized && atLogin;
     if (!hiddenStart) win.show();
   });
   win.on('close', (e) => {
@@ -109,7 +112,11 @@ function toggleWindow() {
 }
 
 function createTray() {
-  const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  let img;
+  if (IS_MAC) {
+    img = nativeImage.createFromPath(path.join(__dirname, 'build', 'trayTemplate.png'));
+    img.setTemplateImage(true); // follows light/dark menu bar
+  } else img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(img);
   tray.setToolTip('Lumen');
   tray.on('click', toggleWindow);
@@ -166,7 +173,8 @@ function registerHotkey() {
 }
 
 function applyLoginItem() {
-  if (process.platform === 'darwin' || !app.isPackaged) return;
+  if (!app.isPackaged) return;
+  if (IS_MAC) { app.setLoginItemSettings({ openAtLogin: !!settings.launchOnStartup }); return; }
   if (IS_LINUX) {
     if (IS_FLATPAK) return;
     const file = path.join(os.homedir(), '.config', 'autostart', 'lumen.desktop');
@@ -299,6 +307,7 @@ function spawnCustom(exe) {
     return IS_FLATPAK ? spawn('flatpak-spawn', ['--host', 'sh', '-c', cmd], opts) : spawn('sh', ['-c', cmd], opts);
   }
   if (IS_LINUX && /\.sh$/i.test(exe)) return IS_FLATPAK ? spawn('flatpak-spawn', ['--host', 'sh', exe], opts) : spawn('sh', [exe], opts);
+  if (IS_MAC && /\.app$/i.test(exe)) return spawn('open', ['-W', exe], { detached: true, stdio: 'ignore' }); // -W waits until the app quits
   if (IS_FLATPAK) return spawn('flatpak-spawn', ['--host', exe], opts);
   return spawn(exe, [], opts);
 }
@@ -455,7 +464,7 @@ function fpsHint(status) {
 async function onPlayStart(appid) {
   const g = library && library.games.find((x) => x.appid === appid);
   if (!g) return;
-  const dir = g.source === 'custom' ? path.dirname(g.exe) : g.installDir;
+  const dir = g.source === 'custom' ? (/\.app$/i.test(g.exe) ? g.exe : path.dirname(g.exe)) : g.installDir;
   playingGame = { ...g, dir };
   if (boost) boost.start({ appid, name: g.name, installDir: dir });
   if (settings.fpsCounter && fps && fps.status !== 'unsupported') {
@@ -472,14 +481,14 @@ function onPlayStop() {
 }
 
 /* ---------------- ending a game ---------------- */
-const COMMON_DIRS = () => [os.homedir(), path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'Documents'), 'C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', '/usr/bin', '/usr/local/bin', '/opt', '/']
+const COMMON_DIRS = () => ['/Applications', path.join(os.homedir(), 'Applications'), os.homedir(), path.join(os.homedir(), 'Desktop'), path.join(os.homedir(), 'Downloads'), path.join(os.homedir(), 'Documents'), 'C:\\', 'C:\\Program Files', 'C:\\Program Files (x86)', '/usr/bin', '/usr/local/bin', '/opt', '/']
   .map((d) => path.resolve(d).toLowerCase());
 async function stopGame(g) {
   if (!g) return { ok: false, error: 'Game not found' };
   const extraPids = [];
   const ext = tracker.externalPid(g.id);
   if (ext) extraPids.push(ext);
-  let dir = g.source === 'custom' ? path.dirname(g.exe) : g.installDir;
+  let dir = g.source === 'custom' ? (/\.app$/i.test(g.exe) ? g.exe : path.dirname(g.exe)) : g.installDir;
   // A game added from somewhere like Downloads: don't sweep the whole folder, just its own .exe
   if (g.source === 'custom' && COMMON_DIRS().includes(path.resolve(dir).toLowerCase())) dir = null;
   const r = await killer.endGame({ dir, exe: g.source === 'custom' ? g.exe : null, extraPids });
@@ -567,6 +576,11 @@ ipcMain.handle('fps:permission', async () => {
   if (r.ok) notify('Almost done', 'Sign out of Windows and back in once. After that the FPS counter works in every game.');
   return r;
 });
+ipcMain.handle('fps:metalHud', (_e, on) => new Promise((resolve) => {
+  if (!IS_MAC) return resolve({ ok: false });
+  const args = on === undefined ? ['read', '-g', 'MetalForceHudEnabled'] : ['write', '-g', 'MetalForceHudEnabled', '-bool', on ? 'YES' : 'NO'];
+  require('child_process').execFile('defaults', args, (err, out) => resolve({ ok: !err || on === undefined, on: on === undefined ? String(out || '').trim() === '1' : !!on }));
+}));
 ipcMain.handle('fps:preview', () => {
   const o = ensureOverlay();
   showOverlay();
@@ -610,8 +624,10 @@ ipcMain.handle('custom:add', async () => {
     title: 'Add a game',
     buttonLabel: 'Add game',
     properties: ['openFile'],
+    defaultPath: IS_MAC ? '/Applications' : undefined,
     filters: IS_WIN
       ? [{ name: 'Programs', extensions: ['exe', 'lnk', 'bat', 'url'] }, { name: 'All files', extensions: ['*'] }]
+      : IS_MAC ? [{ name: 'Apps', extensions: ['app'] }, { name: 'All files', extensions: ['*'] }]
       : [{ name: 'All files', extensions: ['*'] }, { name: 'Shortcuts and scripts', extensions: ['desktop', 'sh', 'AppImage', 'x86_64'] }],
   });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -791,7 +807,10 @@ ipcMain.handle('app:restart', () => { quitting = true; app.relaunch(); app.exit(
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, packaged: app.isPackaged, flatpak: IS_FLATPAK }));
 ipcMain.handle('update:status', () => (updater ? updater.status : { state: 'dev' }));
 ipcMain.handle('update:check', () => (updater ? updater.check() : null));
-ipcMain.handle('update:download', () => updater && updater.download());
+ipcMain.handle('update:download', () => {
+  if (IS_MAC) { shell.openExternal('https://github.com/buksharchie5-collab/lumen/releases/latest'); return 'opened'; }
+  return updater && updater.download();
+});
 ipcMain.handle('update:install', () => {
   if (!updater) return false;
   quitting = true; // let the window actually close instead of hiding to tray
@@ -805,6 +824,7 @@ ipcMain.on('win:close', () => win && win.close());
 
 /* ---------------- lifecycle ---------------- */
 app.on('second-instance', showWindow);
+app.on('activate', showWindow); // clicking the Dock icon
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('uk.archie.lumen');

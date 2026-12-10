@@ -1,5 +1,10 @@
 // Shown once after Lumen updates. Newest first.
 const CHANGELOG = {
+  '2.6.0': [
+    'Lumen for Mac: your Steam library, launching, playtime, Friends, Steam friends, downloads and End game',
+    'On Mac: proper window buttons, a menu bar icon, open at login, add any Mac app as a game',
+    'FPS on Mac uses Apple\'s Metal performance overlay (Settings → Performance)',
+  ],
   '2.5.0': [
     'Boost (top bar): High performance power plan, high priority for your game, Lumen and downloads out of the way while you play',
     'FPS counter in the corner of your screen with 1% lows and GPU usage. Turn it on in Settings → Performance, Ctrl+Shift+F to hide it',

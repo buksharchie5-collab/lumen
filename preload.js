@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('lumen', {
   fpsStatus: invoke('fps:status'),
   fpsPermission: invoke('fps:permission'),
   fpsPreview: invoke('fps:preview'),
+  metalHud: invoke('fps:metalHud'),
   onFps: on('fps:changed'),
   steamctlStatus: invoke('steamctl:status'),
   steamctlEnable: invoke('steamctl:enable'),

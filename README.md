@@ -11,11 +11,26 @@ Grab the right file from the [latest release](https://github.com/buksharchie5-co
 | Windows | `Lumen-Setup-x.y.z.exe` | Yes |
 | Fedora | `Lumen-x.y.z.x86_64.rpm` → `sudo dnf install ./Lumen-*.rpm` | Yes (asks for your password) |
 | Any Linux | `Lumen-x.y.z-x86_64.AppImage` → `chmod +x` and run | Yes |
+| Mac (Intel + Apple Silicon) | `Lumen-x.y.z-mac.dmg`, drag Lumen to Applications | No, Lumen tells you and opens the download page |
 | Flatpak | `Lumen-x.y.z.flatpak` → `flatpak install --user ./Lumen-*.flatpak` | No, install the new file to update |
 
 Windows isn't code-signed, so click **More info → Run anyway**. If Smart App Control blocks it, it has to be turned off in Windows Security.
 
 The Flatpak needs Flathub set up (`flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`) so it can pull the Electron runtime.
+
+## Mac: first launch
+
+Lumen isn't signed with a paid Apple Developer account, so macOS blocks it the first time.
+
+1. Open the `.dmg` and drag **Lumen** into **Applications**.
+2. Open Lumen. When macOS says it can't be opened, click **Done**.
+3. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Lumen. Confirm with your password.
+
+If macOS says Lumen "is damaged", run this once in Terminal, then open it again:
+
+```
+xattr -cr /Applications/Lumen.app
+```
 
 ## Fedora quick start
 

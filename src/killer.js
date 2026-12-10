@@ -6,6 +6,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 const IS_FLATPAK = !!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info');
 const run = (cmd, args, opts = {}) => new Promise((res) => {
   execFile(cmd, args, { windowsHide: true, maxBuffer: 32 * 1024 * 1024, ...opts }, (err, out, errOut) => res({ err, out: String(out || ''), errOut: String(errOut || '') }));
@@ -22,6 +23,20 @@ async function listProcesses() {
       if (!Array.isArray(a)) a = [a];
       return a.map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, exe: p.ExecutablePath || '', cmd: p.CommandLine || '' }));
     } catch { return []; }
+  }
+  if (IS_MAC) {
+    // macOS has no /proc. Two ps calls: one gives the executable path, one the full command line
+    const a = await run('ps', ['-axww', '-o', 'pid=,ppid=,stat=,comm=']);
+    const b = await run('ps', ['-axww', '-o', 'pid=,args=']);
+    const args = new Map();
+    for (const l of b.out.split('\n')) { const m = l.match(/^\s*(\d+)\s+(.*)$/); if (m) args.set(Number(m[1]), m[2]); }
+    const out = [];
+    for (const l of a.out.split('\n')) {
+      const m = l.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+      if (!m || m[3].startsWith('Z')) continue;
+      out.push({ pid: Number(m[1]), ppid: Number(m[2]), exe: m[4], cmd: args.get(Number(m[1])) || '' });
+    }
+    return out;
   }
   if (IS_FLATPAK) {
     // Inside the Flatpak sandbox we can only see our own processes; ask the host
@@ -95,7 +110,7 @@ const norm = (p) => {
   return s.endsWith(path.sep) ? s : s + path.sep;
 };
 // Processes that must never be touched even if they live nearby
-const PROTECTED = /(^|[\\/])(steam|steamwebhelper|steamservice|epicgameslauncher|explorer|lumen|electron)(\.exe)?$/i;
+const PROTECTED = /(^|[\\/])(steam|steamwebhelper|steamservice|steam_osx|epicgameslauncher|explorer|lumen|electron|finder|dock)(\.exe)?$/i;
 
 async function findGameProcesses({ dir, exe: exactExe, extraPids = [] }) {
   const procs = await listProcesses();

@@ -1,7 +1,7 @@
 {
   "name": "lumen-launcher",
   "productName": "Lumen",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "A clean, fast game launcher for your Steam, Epic and other games.",
   "main": "main.js",
   "author": {
@@ -35,8 +35,10 @@
       "preload.js",
       "src/**/*",
       "renderer/**/*",
+      "overlay-preload.js",
       "build/icon.png",
-      "overlay-preload.js"
+      "build/trayTemplate.png",
+      "build/trayTemplate@2x.png"
     ],
     "publish": [
       {
@@ -120,7 +122,37 @@
           "**/*"
         ]
       }
-    ]
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.games",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Lumen-${version}-mac.${ext}",
+      "extendInfo": {
+        "LSUIElement": false,
+        "NSHumanReadableCopyright": "Lumen by Archie"
+      }
+    },
+    "dmg": {
+      "title": "Lumen ${version}",
+      "artifactName": "Lumen-${version}-mac.${ext}"
+    }
   },
   "homepage": "https://github.com/buksharchie5-collab/lumen"
 }

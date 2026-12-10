@@ -5,6 +5,9 @@ const { app } = require('electron');
 const { EventEmitter } = require('events');
 
 const FOUR_HOURS = 4 * 3600 * 1000;
+// Apple only lets signed apps install their own updates. Lumen for Mac isn't signed
+// (that needs a paid Apple Developer account), so on Mac we only check and point to the download.
+const MANUAL = process.platform === 'darwin';
 
 class Updater extends EventEmitter {
   constructor() {
@@ -37,13 +40,13 @@ class Updater extends EventEmitter {
   }
 
   set(patch) {
-    this.status = { ...this.status, ...patch, version: app.getVersion() };
+    this.status = { ...this.status, ...patch, version: app.getVersion(), manual: MANUAL };
     this.emit('status', this.status);
   }
 
   start(autoDownload) {
     if (!this.au) return;
-    this.au.autoDownload = !!autoDownload;
+    this.au.autoDownload = !!autoDownload && !MANUAL;
     clearInterval(this.timer);
     setTimeout(() => this.check(), 8000);
     this.timer = setInterval(() => this.check(), FOUR_HOURS);
@@ -51,7 +54,7 @@ class Updater extends EventEmitter {
 
   setAuto(autoDownload) {
     if (!this.au) return;
-    this.au.autoDownload = !!autoDownload;
+    this.au.autoDownload = !!autoDownload && !MANUAL;
   }
 
   async check() {
